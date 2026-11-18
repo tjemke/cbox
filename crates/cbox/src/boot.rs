@@ -19,9 +19,8 @@ use jiff::Zoned;
 
 use crate::proc::{exit_code, interrupted, spawn_logged, wait_foreground};
 use crate::session::{self, Session};
-use crate::ssh;
 use crate::sys::{accessible, opt, readable, uid_gid, whoami};
-use crate::{cred, GitMode, RunArgs};
+use crate::{cred, size, ssh, GitMode, RunArgs};
 
 pub fn run(a: RunArgs) -> Result<ExitCode> {
     let runner = session::runner()?;
@@ -59,8 +58,10 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
     let given = crate::persist_global::hand_over(&sess.run)?;
 
     start_helpers(&mut sess, &dir)?;
+    let mut qemu = Command::new(runner.join("bin/microvm-run"));
+    size::apply(&mut qemu, a.cpus, a.mem);
     sess.qemu = Some(spawn_logged(
-        Command::new(runner.join("bin/microvm-run")).current_dir(&sess.run),
+        qemu.current_dir(&sess.run),
         &sess.run.join("console.log"),
     )?);
     sess.record_qemu_pid()?;

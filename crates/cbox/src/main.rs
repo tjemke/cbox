@@ -9,6 +9,7 @@
 //! - [`ssh`]: getting into a box and handing it text to run
 //! - [`proc`]: child processes and the signals that cut them short
 //! - [`boot`]: `cbox run`, which creates a box
+//! - [`size`]: `--cpus` and `--mem`, which size it
 //! - [`commands`]: the verbs that work on a box you already have
 //! - `persist_global`: carrying chosen Claude Code settings to later boxes,
 //!   with the `persist-global` feature only (the work is in
@@ -21,6 +22,7 @@ mod cred;
 mod persist_global;
 mod proc;
 mod session;
+mod size;
 mod ssh;
 mod sys;
 
@@ -104,6 +106,21 @@ struct RunArgs {
     /// CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY are passed when set.
     #[arg(long, value_name = "NAME")]
     env: Vec<String>,
+
+    /// vCPUs for this box [default: the image's microvm.vcpu, 4 unless set]
+    #[arg(long, value_name = "N", env = "CBOX_CPUS", value_parser = size::parse_cpus)]
+    cpus: Option<u32>,
+
+    /// RAM for this box, e.g. 16G or 12288M; a bare number is MiB
+    /// [default: the image's microvm.mem, 8G unless set]
+    #[arg(
+        long,
+        visible_alias = "ram",
+        value_name = "SIZE",
+        env = "CBOX_MEM",
+        value_parser = size::parse_mem
+    )]
+    mem: Option<u32>,
 
     /// Keep the session directory and disks after exit (debugging)
     #[arg(long)]
@@ -196,6 +213,16 @@ mod tests {
         assert_eq!(a.cmd, ["claude", "-p"]);
         assert_eq!(a.git, GitMode::Ro);
         assert!(!a.yes);
+
+        let Ok(Cmd::Run(a)) = parse(&["cbox", "run", "--cpus", "1", "--mem", "32G"]) else {
+            panic!("expected a run");
+        };
+        assert_eq!((a.cpus, a.mem), (Some(1), Some(32768)));
+        assert!(parse(&["cbox", "run", "--mem", "lots"]).is_err());
+        let Ok(Cmd::Run(a)) = parse(&["cbox", "run", "--ram", "16G"]) else {
+            panic!("expected a run");
+        };
+        assert_eq!(a.mem, Some(16384));
     }
 
     #[test]

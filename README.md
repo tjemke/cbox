@@ -15,7 +15,7 @@ programs.cbox = {
   enable = true;
   image.modules = [
     ({pkgs, ...}: {
-      microvm.mem = 12288; # default 8192, vcpu 4
+      microvm.mem = 12288; # default 8192, vcpu 4; or per box: cbox --mem 12G
       environment.systemPackages = [pkgs.nodejs];
     })
   ];
@@ -83,6 +83,12 @@ only uses it for WebGL with `--ignore-gpu-blocklist`. There is deliberately no
 virtio-gpu/virgl device: it would be faster, but it hands the guest's GL stream
 to a renderer on the host. Mesa and its LLVM add about 800 MiB to the image;
 `hardware.graphics.enable = false;` in a guest module drops them.
+
+A box gets 4 vCPUs and 8 GiB unless you say otherwise. `--cpus 12 --mem 32G`
+(or `--ram 32G`) sizes one box; `CBOX_CPUS` and `CBOX_MEM` in your environment
+do the same for every box started from it (a flag still wins). `microvm.vcpu`/`microvm.mem` in a
+guest module change the default instead. None of these rebuild the image, which
+is the same whatever the size: the runner reads the size when the box starts.
 
 Options: `--git rw` (let the agent commit, see below), `--lan` (allow private
 addresses), `--env NAME` (pass another host variable), `--keep` (keep the

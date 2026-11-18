@@ -65,7 +65,11 @@ in {
             })
           ]
         '';
-        description = "Extra NixOS modules for the guest image (packages, `microvm.mem`/`vcpu`, `cbox.*`).";
+        description = ''
+          Extra NixOS modules for the guest image (packages, `cbox.*`, and
+          `microvm.mem`/`vcpu`, the default size of a box; `cbox --mem` and
+          `--cpus` override those per box).
+        '';
       };
     };
     # Per-project persistence is the guest's cbox.persist.project, set in
