@@ -12,16 +12,63 @@
   # QEMU fw_cfg entries written by cbox (see microvm.extraArgsScript below).
   fwcfg = "/sys/firmware/qemu_fw_cfg/by_name/opt/cbox";
 
+  # Every way in (`cbox`, `cbox attach`) runs this over ssh.
+  #
+  # With cbox.memoryGuard, the session runs in a scope of its own under the
+  # agent's systemd user manager rather than in the ssh login's session scope,
+  # which root owns. Two things follow from where it lands:
+  #
+  # - Its parent, app.slice, belongs to the agent, so Claude Code can create
+  #   its tool memory cgroup (claude-code-bash) next to the scope and move
+  #   Bash tool commands into it. Without a writable parent it silently runs
+  #   them uncapped. CLAUDE_CODE_TOOL_MEMORY_LIMIT is what switches that on.
+  # - OOMPolicy=continue: systemd's default for a scope is `stop`, which ends
+  #   every process in it, the harness included, as soon as the kernel
+  #   OOM-kills any one of them.
+  #
+  # Fails open: if the user manager can't take the scope, the session starts
+  # as it always did, with a warning.
   cbox-enter = pkgs.writeShellScriptBin "cbox-enter" ''
     set -eu
     if [ -r /run/cbox/env ]; then
       . /run/cbox/env
     fi
     cd /work
+    wrap=()
+    ${lib.optionalString cfg.memoryGuard.enable ''
+      # Claude Code's own default for this cap, total - max(2 GiB, 15%),
+      # which it only applies when a flag on its servers says so; setting the
+      # variable turns the cap on regardless. Worked out here rather than in
+      # the image because `cbox --mem` sizes each box when it starts. A value
+      # passed in with `cbox --env CLAUDE_CODE_TOOL_MEMORY_LIMIT` wins; "none"
+      # turns the cap off.
+      if [ -z "''${CLAUDE_CODE_TOOL_MEMORY_LIMIT:-}" ]; then
+        total=$(( $(${pkgs.gawk}/bin/awk '/^MemTotal:/ { print $2 }' /proc/meminfo) * 1024 ))
+        reserve=$(( total * 15 / 100 ))
+        [ "$reserve" -ge $(( 2 << 30 )) ] || reserve=$(( 2 << 30 ))
+        # Below 1 GiB a cap kills more than it saves; leave it off.
+        if [ $(( total - reserve )) -ge $(( 1 << 30 )) ]; then
+          export CLAUDE_CODE_TOOL_MEMORY_LIMIT=$(( total - reserve ))
+        fi
+      fi
+      # --expand-environment=no: systemd-run otherwise expands $VAR in the
+      # command's arguments the way a unit file would, so a `$HOME` meant for
+      # the shell would arrive already expanded.
+      scope=(systemd-run --user --scope --quiet --collect
+        --expand-environment=no --description="cbox session"
+        -p OOMPolicy=continue -p MemoryAccounting=yes --)
+      if "''${scope[@]}" true 2> /dev/null; then
+        wrap=("''${scope[@]}")
+      else
+        echo "cbox-enter: no scope from the systemd user manager; starting without" >&2
+        echo "            one, so a command that runs out of memory can take the" >&2
+        echo "            session down with it" >&2
+      fi
+    ''}
     if [ "$#" -eq 0 ]; then
-      exec bash -l
+      exec "''${wrap[@]}" bash -l
     fi
-    exec bash -lc 'exec "$@"' cbox-enter "$@"
+    exec "''${wrap[@]}" bash -lc 'exec "$@"' cbox-enter "$@"
   '';
 
   # ~/.claude/CLAUDE.md: what's always true of a box, then what depends on
@@ -67,6 +114,15 @@
     - Nix builds here are not sandboxed: they can see the whole filesystem
       and the network. A derivation that builds here may still be impure;
       say so rather than claiming it is reproducible.
+  '';
+  memoryNotes = ''
+    - Memory is capped and there is no swap. Your Bash commands share one
+      cap a little below the box's RAM (CLAUDE_CODE_TOOL_MEMORY_LIMIT, in
+      bytes). A command killed by SIGKILL, or reported as killed at the tool
+      memory limit, ran into it. Don't just run it again: build with less
+      parallelism (`cargo build -j1`, `make -j1`, fewer test threads), build
+      fewer targets at once, or tell the human the box needs more memory
+      (`cbox --mem`). Big Rust crates can need many GiB for a single rustc.
   '';
   # cbox.persist.project: per-project state in the shared directory, under
   # /work/<dir>. Paths are relative to ~/.claude, mirrored there.
@@ -142,6 +198,7 @@
     + lib.optionalString config.hardware.graphics.enable graphicsNotes
     + lib.optionalString cfg.kvm kvmNotes
     + lib.optionalString (!cfg.nixSandbox) sandboxNotes
+    + lib.optionalString cfg.memoryGuard.enable memoryNotes
     + lib.optionalString cfg.rtk.enable "\n@RTK.md\n"
   );
 
@@ -265,6 +322,40 @@ in {
       type = lib.types.str;
       default = "1920x1080x24";
       description = "Xvfb screen geometry for DISPLAY=:99.";
+    };
+    memoryGuard = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Keep a command that runs out of memory from taking the session or
+          the box down with it. The box has no swap, so without this a build
+          that outgrows its RAM stalls the whole guest for minutes before the
+          kernel kills anything, and once sshd stops answering for long enough,
+          `cbox` loses the box.
+
+          Each session runs in a scope of its own under the agent's systemd
+          user manager, with OOMPolicy=continue, and Claude Code is told to run
+          its Bash commands in a memory cgroup next to that scope, capped at
+          total memory minus max(2 GiB, 15%)
+          (`CLAUDE_CODE_TOOL_MEMORY_LIMIT`). A command that outgrows the cap
+          is killed by itself, and the agent is told so. Behind that, `user.slice`
+          (every session, whatever harness runs in it) and `nix-daemon.service`
+          (in-box Nix builds) are each capped at `sessionMax`.
+        '';
+      };
+      sessionMax = lib.mkOption {
+        type = lib.types.str;
+        default = "90%";
+        example = "10G";
+        description = ''
+          MemoryMax= for `user.slice` and for `nix-daemon.service`: a share
+          of the box's memory, or a size. What is left over is the kernel's,
+          and sshd's, so that the box keeps answering when one of the two runs
+          into its cap. Keep it above the tool cap, or the tool cap is never
+          the one that acts.
+        '';
+      };
     };
   };
 
@@ -390,6 +481,22 @@ in {
     # it; the two are one decision, made by cbox.nixSandbox.
     security.allowUserNamespaces = cfg.nixSandbox;
     nix.settings.sandbox = cfg.nixSandbox;
+
+    # cbox.memoryGuard's backstop, for whatever Claude Code's tool cgroup
+    # doesn't hold: another harness, MCP servers, a shell from `cbox attach`,
+    # and in-box Nix builds, which nix-daemon runs in its own cgroup. Each
+    # cap leaves the rest of the box to the kernel and sshd. Within a cap
+    # the kernel kills the biggest process, which is the build far more often
+    # than the harness. OOMPolicy=continue keeps nix-daemon up when one of its
+    # builders goes; the build fails and says so. The user manager,
+    # user@.service, already has OOMPolicy=continue from systemd itself.
+    systemd.slices.user.sliceConfig = lib.mkIf cfg.memoryGuard.enable {
+      MemoryMax = cfg.memoryGuard.sessionMax;
+    };
+    systemd.services.nix-daemon.serviceConfig = lib.mkIf cfg.memoryGuard.enable {
+      MemoryMax = cfg.memoryGuard.sessionMax;
+      OOMPolicy = "continue";
+    };
 
     # These char devices front the host<->hypervisor and in-guest
     # virtualization paths; nothing the guest runs needs them (sshd uses the
