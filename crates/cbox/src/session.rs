@@ -167,6 +167,12 @@ impl Session {
 /// Free rather than a method on [`Session`]: its callers are already holding a
 /// mutable borrow of the child they are waiting on.
 pub fn fail(run: &Path, msg: &str, logs: &[&str]) -> anyhow::Error {
+    show_logs(run, logs);
+    anyhow!("{msg}")
+}
+
+/// The last 30 lines of each of the session's `logs`, on stderr.
+pub fn show_logs(run: &Path, logs: &[&str]) {
     for log in logs {
         let Ok(bytes) = fs::read(run.join(log)) else {
             continue;
@@ -181,7 +187,6 @@ pub fn fail(run: &Path, msg: &str, logs: &[&str]) -> anyhow::Error {
             eprintln!("{line}");
         }
     }
-    anyhow!("{msg}")
 }
 
 /// The bash original's `trap cleanup EXIT`.

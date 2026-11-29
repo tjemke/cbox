@@ -18,6 +18,17 @@ use crate::sys::opt;
 /// execs either CMD or a login shell. See guest.nix.
 const GUEST_ENTER: &str = "/run/current-system/sw/bin/cbox-enter";
 
+/// How long ssh lets a box go quiet before it gives up with 255: a keepalive
+/// every `ALIVE_INTERVAL_S` seconds, `ALIVE_COUNT_MAX` of them unanswered.
+/// This is only about a guest that's alive but not answering. A VM that has
+/// exited takes its vsock connection with it, and ssh sees that immediately.
+/// What makes a guest go quiet is nearly always memory: with no swap it can
+/// stall for minutes before the kernel kills anything. OpenSSH's default of
+/// three keepalives gave up after 45 s and took the whole box with it.
+const ALIVE_INTERVAL_S: u64 = 15;
+const ALIVE_COUNT_MAX: u64 = 8;
+pub const ALIVE_TIMEOUT_S: u64 = ALIVE_INTERVAL_S * ALIVE_COUNT_MAX;
+
 /// POSIX single-quoting, for strings a shell on the far end will re-parse.
 /// Single quotes make every byte literal, so the only case to handle is the
 /// quote itself: close, emit an escaped one, reopen.
@@ -69,11 +80,33 @@ pub fn ssh_box(dir: &Path) -> Result<Command> {
             "-o",
             "ConnectTimeout=5",
             "-o",
-            "ServerAliveInterval=15",
-            "-o",
             "LogLevel=ERROR",
-        ]);
+        ])
+        .arg("-o")
+        .arg(format!("ServerAliveInterval={ALIVE_INTERVAL_S}"))
+        .arg("-o")
+        .arg(format!("ServerAliveCountMax={ALIVE_COUNT_MAX}"));
     Ok(c)
+}
+
+/// Whether the guest's sshd answers right now: a fresh connection that runs
+/// `true`. Bounded by ConnectTimeout for the connection, and by `limit`
+/// overall, for a guest that accepts the connection and then stalls.
+pub fn answers(dir: &Path, limit: std::time::Duration) -> bool {
+    let Ok(mut c) = ssh_box(dir) else {
+        return false;
+    };
+    let Ok(mut child) = c
+        .args(["agent@cbox", "--", "true"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    crate::proc::wait_bounded(&mut child, limit);
+    matches!(child.try_wait(), Ok(Some(s)) if s.success())
 }
 
 /// An interactive session running CMD, or a login shell when CMD is empty.

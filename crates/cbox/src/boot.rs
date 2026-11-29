@@ -72,10 +72,37 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
 
     let mut ssh = ssh::interactive(&sess.run, &a.cmd)?;
     let status = wait_foreground(ssh.spawn().context("starting ssh")?)?;
+    if status.code() == Some(255) && !interrupted() {
+        explain_lost_box(&sess.run, sess.qemu.as_mut().expect("just spawned"));
+    }
     #[cfg(feature = "persist-global")]
     crate::persist_global::take_back(&mut sess, given);
     Ok(exit_code(status))
     // Returning drops `sess`, which shuts the box down and removes it.
+}
+
+/// ssh exits 255 both when it loses the connection and when the command in the
+/// box exits 255 itself. Ask the box once more to tell them apart: if it still
+/// answers, the command chose 255 and there is nothing to add. Otherwise say
+/// what happened, and show the console before the session directory, and the
+/// console log with it, is deleted. ssh's own "Timeout, server not responding"
+/// is logged at INFO, below the LogLevel=ERROR cbox runs it with.
+fn explain_lost_box(run: &Path, qemu: &mut Child) {
+    if let Ok(Some(st)) = qemu.try_wait() {
+        eprintln!("cbox: the VM exited while the session was running ({st}).");
+    } else if ssh::answers(run, Duration::from_secs(10)) {
+        return;
+    } else {
+        eprintln!(
+            "cbox: lost the box: it stopped answering ssh for {}s, or the connection",
+            ssh::ALIVE_TIMEOUT_S
+        );
+        eprintln!("      broke. A guest that stops answering has nearly always run out of");
+        eprintln!("      memory: with no swap it stalls before the kernel kills anything.");
+        eprintln!("      Look for \"Out of memory\" below, and give the box more with --mem,");
+        eprintln!("      or start it with --keep to look at it after it is shut down.");
+    }
+    session::show_logs(run, &["console.log"]);
 }
 
 /// After about a month a nixpkgs has usually missed a Nix daemon or kernel
