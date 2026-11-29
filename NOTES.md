@@ -359,3 +359,87 @@ blocked, so the default flake registry lookup fails — pass
 URL instead of `nixpkgs#…`. And binding that store over `/nix` hides anything
 else that lived there, so put the tools you still need on `PATH` by absolute
 path first.
+
+---
+
+## 5. Boxes dying with a bare 255 — out of memory, no swap, and ssh's keepalive
+
+Written while debugging boxes that died, or froze for minutes, while an agent
+built [phase-rs/phase](https://github.com/phase-rs/phase). Fixed by
+`cbox.memoryGuard`; `test/oom-smoke/` checks the fix on a real host.
+
+### What happened
+
+- **The workload.** phase's `crates/engine` is about 3.1 million lines in one
+  crate. A dev build of its library alone took one rustc past 7.7 GiB, and the
+  lib-test target (what `cargo test` and `clippy --all-targets` build) past
+  9.9 GiB. Both were cut off at a cap, so the true peaks are higher. phase's CI
+  measured the lib, lib-test and integration targets checked together at
+  17.8 GiB (phase-rs/phase#10481), which a 16 GB runner couldn't hold. phase's
+  CLAUDE.md says to use Tilt and to fall back to running cargo directly, which
+  is all an agent in a box can do.
+- **Why the box stalled instead of killing rustc.** No swap, and nothing in
+  the session was capped: claude, its tool shells and the build all shared the
+  ssh login's `session-N.scope`. As memory runs out the kernel evicts the only
+  thing it can, file-backed pages (claude's own code, sshd, everything read
+  from the erofs store), and the processes using them fault them straight back
+  in. Measured with a stand-in harness that kept a claude-sized working set hot
+  (290 MB anonymous, 128 MB of the claude binary) in the same capped cgroup as
+  the lib-test build: **frozen for 532 s** before the kernel's OOM killer
+  acted. The same build in a sibling cgroup, the harness outside it: harness
+  never more than 14 ms late, build OOM-killed after about 2 min at its cap.
+- **Why that shows up as 255 and nothing else.** `ssh.rs` ran ssh with
+  `ServerAliveInterval=15` and OpenSSH's default `ServerAliveCountMax=3`: 45 s
+  without an answer and ssh exits 255. Its "Timeout, server ... not
+  responding" is `logit()`, INFO level, below the `LogLevel=ERROR` cbox passes,
+  so nothing is printed. `Session::drop` then shuts the VM down and deletes the
+  session directory, `console.log` included, so the evidence went with it, and
+  a guest that might have recovered was killed by cbox, not by the kernel.
+
+### Things that are not obvious
+
+- **Claude Code has the split built in**, off by default:
+  `CLAUDE_CODE_TOOL_MEMORY_LIMIT` (a size like `8g` or a byte count; `none`
+  disables it), otherwise only a server-side flag (`tengu_tool_memory_cgroup`).
+  It reads its own cgroup from `/proc/self/cgroup`, creates a **sibling**
+  `claude-code-bash` (cgroup v2), writes `memory.max`, and moves each Bash tool
+  shell in. Its default size is total - max(2 GiB, 15%), and below 1 GiB it
+  stays off. By default only the Bash tool is capped (classes mcp, lsp,
+  hooks, plugin, tmux, helper, agent are excluded; see
+  `CLAUDE_CODE_TOOL_MEMORY_CGROUP_EXCLUDE`). A kill at the cap is reported as
+  "killed at the tool memory limit". Read out of the 2.1.329 binary, not from
+  documentation; it may move.
+- **It needs a parent it can write.** In `session-N.scope` the parent is
+  `user-1000.slice`, root's, so the `mkdir` fails and Claude Code silently
+  runs commands uncapped. Under the user manager (`systemd-run --user --scope`)
+  the parent is `user@1000.service/app.slice`, which is the agent's, and moving
+  a pid between two of its children works because their common ancestor is
+  the agent's too.
+- **systemd's default `OOMPolicy=stop`** (scopes and services) stops the whole
+  unit as soon as the kernel OOM-kills any process in it. A harness that shares
+  a unit with its build dies whichever process the kernel picked. Seen in every
+  shared-cgroup run. cbox-enter's scope sets `continue`. `user@.service` ships
+  with `continue` already, so a kill inside the user manager's tree does not
+  take the manager down (checked: it stayed up through all the runs).
+- **`systemd-run` expands `$VAR` in the command's arguments** like a unit
+  file's ExecStart does: a literal `$HOME` argument arrived expanded. Hence
+  `--expand-environment=no` (systemd 254+).
+- **The tool cap only exists if something sets the variable.** cbox-enter
+  works it out per session from `/proc/meminfo`, because `cbox --mem` sizes
+  each box at start and the image doesn't know the size.
+
+### Still unexplained / unverified
+
+- In the 532 s shared-cgroup run, a heartbeat and a memory sampler **outside**
+  the capped cgroup stalled for the same 533 s, although box-wide PSI showed
+  well under a second of memory stall and the guest kept burning CPU (20 min of
+  CPU in 10.4 min of wall time). The same run at a 4 GiB cap ended in 32 s
+  with no stall anywhere. Not understood. It is one reason for the 2 GiB the
+  tool cap leaves free and for the 90% backstop caps, but neither has been
+  shown to prevent it.
+- Not tried with a real claude TUI: the box these experiments ran in had no
+  way to start a second, logged-in Claude Code. `test/oom-smoke/smoke.sh` does
+  exactly that on the host.
+- The longer keepalive (8 x 15 s) means a hung box takes 2 min to notice
+  rather than 45 s. A box whose VM exits is noticed at once either way, since
+  its vsock connection goes with it. Untested on a real host.

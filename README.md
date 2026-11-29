@@ -90,6 +90,17 @@ do the same for every box started from it (a flag still wins). `microvm.vcpu`/`m
 guest module change the default instead. None of these rebuild the image, which
 is the same whatever the size: the runner reads the size when the box starts.
 
+A box has no swap, so a build that outgrows its memory used to stall the whole
+guest, and once ssh gave up on it, `cbox` lost the box with a bare exit 255.
+`cbox.memoryGuard` (on by default) keeps that to the command at fault. Each
+session runs in a scope of its own under the agent's systemd user manager.
+Claude Code runs its Bash commands in a cgroup capped at the box's memory minus
+max(2 GiB, 15%), and the agent learns which command was killed and why.
+`user.slice` and in-box Nix builds are each capped at 90% as a backstop for
+other harnesses. `cbox --env CLAUDE_CODE_TOOL_MEMORY_LIMIT` passes a cap of
+your own (`none` turns it off). `test/oom-smoke/` checks all of this on your
+host. If a box is lost anyway, `cbox` now says so, with the end of its console.
+
 Options: `--git rw` (let the agent commit, see below), `--lan` (allow private
 addresses), `--env NAME` (pass another host variable), `--keep` (keep the
 session dir and logs in `$XDG_RUNTIME_DIR/cbox/<id>` for debugging).
