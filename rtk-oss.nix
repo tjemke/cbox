@@ -20,5 +20,10 @@ else
     # overrideAttrs gets to see it, so set them directly.
     cargoBuildNoDefaultFeatures = true;
     cargoCheckNoDefaultFeatures = true;
+    # In 1.2.1 the ctest recovery-hint tests fail at random when the suite runs
+    # in parallel: the hint is left out when its output cannot be stored, and
+    # tests that name no store share one scratch store. Upstream saw it too
+    # and passed with one test thread (rtk-ai/rtk#5287).
+    dontUseCargoParallelTests = true;
     meta = old.meta // {license = lib.licenses.asl20;};
   })
