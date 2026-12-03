@@ -365,9 +365,13 @@ in {
         permissions.defaultMode = cfg.claudeDefaultMode;
       })
       (lib.mkIf cfg.rtk.enable {
-        # Same hook `rtk init -g` registers, by store path. It only rewrites
-        # the command (`git status` -> `rtk git status`) and never returns a
-        # permission decision, so auto mode still judges every call.
+        # Same hook `rtk init -g` registers, by store path. It rewrites the
+        # command (`git status` -> `rtk git status`) and returns no permission
+        # decision, except "allow" where a permissions.allow rule already
+        # allows the call. Auto mode reviews the command as the agent wrote it,
+        # not the rewrite. When one response holds several rewritten Bash
+        # calls, Claude Code refuses all but the first until the agent sends
+        # them again (see "hook changed input after review" in its errors docs).
         hooks.PreToolUse = [
           {
             matcher = "Bash";

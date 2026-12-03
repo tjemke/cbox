@@ -64,8 +64,12 @@ before compression), so it needs no download and matches what is installed.
 [rtk](https://github.com/rtk-ai/rtk) is installed with its Claude Code hook,
 so Bash output (git, cargo, test runners, grep, …) is condensed before it
 reaches the agent's context. `rtk gain` inside the box shows the savings. The
-hook only rewrites commands and never approves them, so auto mode's checks are
-unchanged. Turn it off with `cbox.rtk.enable = false;` in a guest module.
+hook rewrites commands (`git status` becomes `rtk git status`) and approves
+nothing your own permission rules don't already allow. Auto mode reviews the
+command as the agent wrote it, though, not the rewrite that runs. And when one
+response holds several Bash calls that rtk rewrites, Claude Code refuses all
+but the first until the agent sends them again, which costs a round trip. Turn
+it off with `cbox.rtk.enable = false;` in a guest module.
 
 Since 1.0, rtk's default build links a compression engine under BUSL-1.1, which
 nixpkgs counts as unfree. cbox installs the Apache-2.0 edition upstream ships as
