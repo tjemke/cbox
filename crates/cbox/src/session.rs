@@ -250,6 +250,43 @@ pub fn live_sessions(state_root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Other boxes with `dir`, or a directory inside or around it, open: their
+/// ids. File locks taken in a box stay in its kernel (virtiofsd offers none),
+/// so these are the boxes whose builds nothing keeps apart from this one's.
+///
+/// `own` is this box's session directory, which has to exist before the
+/// scan: of two boxes starting at once, the later to look then sees the
+/// other. A session without `qemu.pid` yet counts while it is young enough to
+/// still be starting; one that died before getting there is left behind by
+/// `gc`, and would otherwise count for good.
+pub fn sharing(state_root: &Path, own: &Path, dir: &Path) -> Vec<String> {
+    session_dirs(state_root)
+        .into_iter()
+        .filter(|d| d != own)
+        .filter(|d| match read_pid(&d.join("qemu.pid")) {
+            Some(pid) => alive(pid),
+            None => fs::metadata(d)
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < STARTING_FOR)),
+        })
+        .filter(|d| {
+            fs::read(d.join("project"))
+                .is_ok_and(|p| overlaps(dir, &PathBuf::from(OsStr::from_bytes(p.trim_ascii_end()))))
+        })
+        .filter_map(|d| Some(d.file_name()?.to_string_lossy().into_owned()))
+        .collect()
+}
+
+/// How long a session directory without `qemu.pid` counts as a box starting.
+/// From creating it to recording the pid takes seconds; this is generous.
+const STARTING_FOR: Duration = Duration::from_secs(120);
+
+/// One directory is the other or holds it. By component, as with
+/// [`refuses_to_share`].
+fn overlaps(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
+}
+
 /// The one live box the user meant. With no id that means "the only one", so
 /// an ambiguous request is an error rather than a guess.
 pub fn pick_session(want: Option<&str>) -> Result<PathBuf> {
@@ -280,6 +317,46 @@ mod tests {
         for allowed in ["/home/x/src/p", "/srv/p", "/home/xy"] {
             assert!(!refuses_to_share(Path::new(allowed), home), "{allowed}");
         }
+    }
+
+    #[test]
+    fn overlapping_directories() {
+        for (a, b) in [
+            ("/src/p", "/src/p"),
+            ("/src/p", "/src/p/.claude/worktrees/x"),
+            ("/src/p/sub", "/src"),
+        ] {
+            assert!(overlaps(Path::new(a), Path::new(b)), "{a} {b}");
+            assert!(overlaps(Path::new(b), Path::new(a)), "{b} {a}");
+        }
+        for (a, b) in [("/src/p", "/src/q"), ("/src/p", "/src/pq")] {
+            assert!(!overlaps(Path::new(a), Path::new(b)), "{a} {b}");
+        }
+    }
+
+    #[test]
+    fn sharing_finds_live_and_starting_boxes_on_the_same_tree() {
+        let root = env::temp_dir().join(format!("cbox-sharing-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let mk = |id: &str, project: &str, pid: Option<i32>| {
+            let d = root.join(id);
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join("project"), format!("{project}\n")).unwrap();
+            if let Some(pid) = pid {
+                fs::write(d.join("qemu.pid"), format!("{pid}\n")).unwrap();
+            }
+            d
+        };
+        let me = std::process::id() as i32;
+        let own = mk("own", "/src/p", None);
+        mk("live", "/src/p", Some(me));
+        mk("inside", "/src/p/sub", Some(me));
+        mk("starting", "/src/p", None);
+        mk("dead", "/src/p", Some(i32::MAX));
+        mk("elsewhere", "/src/q", Some(me));
+        let found = sharing(&root, &own, Path::new("/src/p"));
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found, ["inside", "live", "starting"]);
     }
 
     #[test]

@@ -26,6 +26,7 @@ pub fn write(
     git: GitMode,
     lan: bool,
     devshell: Devshell,
+    shared: bool,
     pass_env: &[String],
 ) -> Result<()> {
     let cred = run.join("cred");
@@ -45,6 +46,7 @@ pub fn write(
     fs::write(cred.join("git"), format!("{git}\n"))?;
     fs::write(cred.join("lan"), if lan { "1\n" } else { "0\n" })?;
     fs::write(cred.join("devshell"), format!("{devshell}\n"))?;
+    fs::write(cred.join("shared"), if shared { "1\n" } else { "0\n" })?;
 
     let set: Vec<(&str, Vec<u8>)> = pass_env
         .iter()

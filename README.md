@@ -136,6 +136,14 @@ Options: `--git rw` (let the agent commit, see below), `--lan` (allow private
 addresses), `--env NAME` (pass another host variable), `--keep` (keep the
 session dir and logs in `$XDG_RUNTIME_DIR/cbox/<id>` for debugging).
 
+Several boxes can have the same directory open, but file locks don't reach
+from one to another: virtiofsd offers none, so a lock taken in a box holds only
+inside it, and the host's locks never reach a box either. Whatever locks files
+in the project to keep two runs apart, such as cargo with its target dir,
+doesn't keep two boxes apart. `cbox` says so when it starts a box on a
+directory another box has open, the same one or one in or around it, and tells
+the box, which `cbox.rust` uses to build somewhere of its own.
+
 ## Keeping state between boxes
 
 Nothing carries over by default. Everything below is opt-in.

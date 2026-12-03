@@ -53,7 +53,16 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
 
     let id = session::id_for(&dir)?;
     let mut sess = Session::create(&id, &dir, runner.clone(), a.keep)?;
-    cred::write(&sess.run, a.git, a.lan, a.devshell, &pass_env)?;
+    let shared = session::sharing(&session::state_root()?, &sess.run, &dir);
+    warn_about_sharing(&dir, &shared);
+    cred::write(
+        &sess.run,
+        a.git,
+        a.lan,
+        a.devshell,
+        !shared.is_empty(),
+        &pass_env,
+    )?;
     #[cfg(feature = "persist-global")]
     let given = crate::persist_global::hand_over(&sess.run)?;
 
@@ -174,6 +183,22 @@ fn warn_about_git(dir: &Path, git: GitMode) {
              Afterwards use: git -c diff.ignoreSubmodules=all status"
         );
     }
+}
+
+/// A box doesn't see another's file locks, so whatever locks files in the
+/// project to keep two runs apart (cargo's target dir, for one) doesn't. The
+/// box is told too (`shared` in cred/), for the tools it can steer elsewhere.
+fn warn_about_sharing(dir: &Path, others: &[String]) {
+    if others.is_empty() {
+        return;
+    }
+    eprintln!(
+        "cbox: {} already has {}, or a directory in or around it, open.",
+        others.join(", "),
+        dir.display()
+    );
+    eprintln!("      File locks don't reach from one box to another, so tools that lock");
+    eprintln!("      files in the project to keep two runs apart can't do it here.");
 }
 
 /// Ask on the terminal; without one there is nobody to ask, so refuse rather

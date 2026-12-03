@@ -814,6 +814,13 @@ in {
             esac
           fi
 
+          # Another box had /work, or a directory in or around it, open when
+          # this one started. Locks don't reach across boxes, so what keeps
+          # state in /work behind one can look here and go elsewhere.
+          if has shared && [ "$(cred shared)" = 1 ]; then
+            touch /run/cbox/shared
+          fi
+
           # Host git executes hooks and config from .git (core.fsmonitor on
           # every `git status`). Read-only mode makes .git a read-only mount
           # point: not writable, not renamable, not replaceable.
