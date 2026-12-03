@@ -95,6 +95,19 @@ store before it can build. `cbox.rust.packages` takes another list, or an empty
 one when your projects' devshells bring their own. Off, which is the default,
 the image has none of it.
 
+With it on, cargo in a box builds in `.cbox/target/<rustc>/` (one directory
+per rustc, the devshell's when there is one) instead of the project's
+`target/`, which stays the host's. Boxes on the same project, one after
+another, pick up each other's builds there. The host and a box would not: cargo
+fingerprints a crates.io dependency by the absolute path of its source, which
+is under each side's own `~/.cargo`, but names the files it writes the same on
+both sides, so each would rebuild every dependency after the other had. A box
+started while another box has the project open builds on its own disk instead
+(see above). `CARGO_TARGET_DIR`, set through `--env` or by the devshell, wins
+over all of this, as it wins over a project's `build.target-dir`;
+`cbox.rust.targetDir = null;` turns it off. Pointing a host shell at a
+directory in `.cbox/target` works, as long as it uses the same rustc.
+
 [rtk](https://github.com/rtk-ai/rtk) is installed with its Claude Code hook,
 so Bash output (git, cargo, test runners, grep, …) is condensed before it
 reaches the agent's context. `rtk gain` inside the box shows the savings. The

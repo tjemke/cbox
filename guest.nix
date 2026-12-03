@@ -66,6 +66,7 @@
         echo "cbox-enter: could not set up the devshell; starting without it" >&2
       fi
     fi
+    ${cfg.enterCommands}
     wrap=()
     ${lib.optionalString cfg.memoryGuard.enable ''
       # Claude Code's own default for this cap, total - max(2 GiB, 15%),
@@ -315,6 +316,17 @@ in {
   imports = [./rust.nix];
 
   options.cbox = {
+    enterCommands = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      internal = true;
+      description = ''
+        Shell run by cbox-enter, as the agent, at the start of every session
+        once the devshell (if any) is entered, from the modules in `imports`.
+        It runs under `set -eu` and must fail open: a session should start
+        whatever goes wrong here.
+      '';
+    };
     extraNotes = lib.mkOption {
       type = lib.types.lines;
       default = "";
