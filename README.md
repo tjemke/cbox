@@ -61,6 +61,33 @@ the nixpkgs the image was built from: its source is in the image (about 200 MB
 before compression), so it needs no download and matches what is installed.
 `nixpkgs/nixpkgs-unstable#…` still fetches the newest.
 
+Sessions start in the project's devshell when it has one: its flake's
+`devShells.<system>.default`, or its `shell.nix` without one. Unlike
+`nix develop`, it never falls back to the flake's default package, since
+entering that can mean building the whole project first, and it doesn't write
+`flake.lock`. The box evaluates and builds the devshell itself, as the agent,
+so nothing from the project runs on the host. The first session waits for it
+with Nix's progress on screen, and the box's later sessions (`cbox attach`)
+reuse it. Every box starts with an empty store, though, so each new box
+fetches it again, and finding out whether a flake has a devshell at all means
+fetching its inputs. A flake's `nixConfig`, such as an extra binary cache,
+doesn't apply, because the agent isn't a trusted Nix user, so anything only
+that cache has gets built in the box.
+
+`--devshell=WHEN` takes `auto` (the default), `always` or `never`:
+
+- `auto` uses the devshell when the project has one. A project without one,
+  or whose devshell doesn't evaluate or build, gets a plain shell, the latter
+  under Nix's error, so there is a shell to fix it from.
+- `always` (what `--devshell` alone means) starts no session without the
+  devshell, for runs such as `cbox --devshell -- claude -p ...` that must not
+  quietly run without it.
+- `never` starts a plain shell without looking. On a project with a
+  `flake.nix` but no devshell, that saves fetching the flake's inputs in
+  every new box just to find out.
+
+`CBOX_DEVSHELL` sets it for every box, `--devshell=WHEN` for one.
+
 [rtk](https://github.com/rtk-ai/rtk) is installed with its Claude Code hook,
 so Bash output (git, cargo, test runners, grep, …) is condensed before it
 reaches the agent's context. `rtk gain` inside the box shows the savings. The

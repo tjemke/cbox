@@ -101,6 +101,26 @@ struct RunArgs {
     #[arg(long)]
     lan: bool,
 
+    /// Start sessions in DIR's devshell, as `nix develop` would
+    ///
+    /// The flake's devShells.<system>.default, or shell.nix without one. The
+    /// box builds it when its first session starts, and its later sessions
+    /// reuse it. auto: the devshell if DIR has one, and a plain shell if it
+    /// has none or it fails to build. always: the devshell or no session at
+    /// all. never: a plain shell, without first finding out whether DIR has
+    /// a devshell. `--devshell` alone means always; CBOX_DEVSHELL sets it for
+    /// every box.
+    #[arg(
+        long,
+        env = "CBOX_DEVSHELL",
+        value_name = "WHEN",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "always",
+        default_value = "auto"
+    )]
+    devshell: Devshell,
+
     /// Pass host variable NAME into the box (repeatable)
     ///
     /// CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY are passed when set.
@@ -145,6 +165,25 @@ impl fmt::Display for GitMode {
         f.write_str(match self {
             GitMode::Ro => "ro",
             GitMode::Rw => "rw",
+        })
+    }
+}
+
+/// `--devshell`: whether sessions start in the project's devshell. The guest
+/// gets it as this word (see guest.nix's cbox-setup and cbox-enter).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+enum Devshell {
+    Never,
+    Auto,
+    Always,
+}
+
+impl fmt::Display for Devshell {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Devshell::Never => "never",
+            Devshell::Auto => "auto",
+            Devshell::Always => "always",
         })
     }
 }
@@ -213,6 +252,26 @@ mod tests {
         assert_eq!(a.cmd, ["claude", "-p"]);
         assert_eq!(a.git, GitMode::Ro);
         assert!(!a.yes);
+
+        // --devshell takes its value only after `=`, so the directory after it
+        // stays the directory. Not checked without the flag: CBOX_DEVSHELL in
+        // the environment running the tests would decide that.
+        let Ok(Cmd::Run(a)) = parse(&["cbox", "run", "--devshell", "/src/thing"]) else {
+            panic!("expected a run");
+        };
+        assert_eq!(a.devshell, Devshell::Always);
+        assert_eq!(a.dir.as_deref(), Some(Path::new("/src/thing")));
+        for (arg, want) in [
+            ("--devshell=never", Devshell::Never),
+            ("--devshell=auto", Devshell::Auto),
+            ("--devshell=always", Devshell::Always),
+        ] {
+            let Ok(Cmd::Run(a)) = parse(&["cbox", "run", arg]) else {
+                panic!("expected a run for {arg}");
+            };
+            assert_eq!(a.devshell, want, "{arg}");
+        }
+        assert!(parse(&["cbox", "run", "--devshell=maybe"]).is_err());
 
         let Ok(Cmd::Run(a)) = parse(&["cbox", "run", "--cpus", "1", "--mem", "32G"]) else {
             panic!("expected a run");

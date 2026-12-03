@@ -53,7 +53,7 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
 
     let id = session::id_for(&dir)?;
     let mut sess = Session::create(&id, &dir, runner.clone(), a.keep)?;
-    cred::write(&sess.run, a.git, a.lan, &pass_env)?;
+    cred::write(&sess.run, a.git, a.lan, a.devshell, &pass_env)?;
     #[cfg(feature = "persist-global")]
     let given = crate::persist_global::hand_over(&sess.run)?;
 

@@ -17,11 +17,17 @@ use std::{env, fs};
 use anyhow::{bail, Context, Result};
 
 use crate::ssh::quote;
-use crate::GitMode;
+use crate::{Devshell, GitMode};
 
 /// Write the session's keys and settings. The client key logs in; the host key
 /// is pinned in `known_hosts`, so neither end trusts anything but this session.
-pub fn write(run: &Path, git: GitMode, lan: bool, pass_env: &[String]) -> Result<()> {
+pub fn write(
+    run: &Path,
+    git: GitMode,
+    lan: bool,
+    devshell: Devshell,
+    pass_env: &[String],
+) -> Result<()> {
     let cred = run.join("cred");
     keygen(&run.join("client"), "cbox")?;
     keygen(&cred.join("hostkey"), "cbox-host")?;
@@ -38,6 +44,7 @@ pub fn write(run: &Path, git: GitMode, lan: bool, pass_env: &[String]) -> Result
     fs::copy(run.join("client.pub"), cred.join("authorized_keys"))?;
     fs::write(cred.join("git"), format!("{git}\n"))?;
     fs::write(cred.join("lan"), if lan { "1\n" } else { "0\n" })?;
+    fs::write(cred.join("devshell"), format!("{devshell}\n"))?;
 
     let set: Vec<(&str, Vec<u8>)> = pass_env
         .iter()

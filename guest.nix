@@ -28,12 +28,44 @@
   #
   # Fails open: if the user manager can't take the scope, the session starts
   # as it always did, with a warning.
+  #
+  # With `cbox --devshell=auto` or `always` the session starts in /work's
+  # devshell, as cbox-devshell below leaves it. `auto` fails open: a project
+  # with no devshell, or one that doesn't build, gets a plain shell (to fix
+  # it from, in the second case). `always` fails closed: no devshell, no
+  # session. Programs are named by path from there on, since the devshell's
+  # PATH comes first.
   cbox-enter = pkgs.writeShellScriptBin "cbox-enter" ''
     set -eu
     if [ -r /run/cbox/env ]; then
       . /run/cbox/env
     fi
     cd /work
+    if [ -d /run/cbox/devshell ]; then
+      devshell=$(cat /run/cbox/devshell-mode)
+      if ${cbox-devshell} /run/cbox/devshell /work; then
+        if [ -e /run/cbox/devshell/env.sh ]; then
+          # The project's script, shellHook and all, so not under -eu. It sets
+          # SHELL to stdenv's bash, which has no readline; the session's shell
+          # stays the login one.
+          cbox_shell=''${SHELL-}
+          set +eu
+          . /run/cbox/devshell/env.sh
+          set -eu
+          if [ -n "$cbox_shell" ]; then export SHELL=$cbox_shell; else unset SHELL; fi
+        elif [ "$devshell" = always ]; then
+          echo "cbox-enter: /work has no devShells.${pkgs.stdenv.hostPlatform.system}.default or shell.nix," >&2
+          echo "            and --devshell=always needs one" >&2
+          exit 1
+        fi
+      elif [ "$devshell" = always ]; then
+        echo "cbox-enter: could not set up the devshell, and --devshell=always needs it;" >&2
+        echo "            start with --devshell=auto for a shell to fix it from" >&2
+        exit 1
+      else
+        echo "cbox-enter: could not set up the devshell; starting without it" >&2
+      fi
+    fi
     wrap=()
     ${lib.optionalString cfg.memoryGuard.enable ''
       # Claude Code's own default for this cap, total - max(2 GiB, 15%),
@@ -54,7 +86,7 @@
       # --expand-environment=no: systemd-run otherwise expands $VAR in the
       # command's arguments the way a unit file would, so a `$HOME` meant for
       # the shell would arrive already expanded.
-      scope=(systemd-run --user --scope --quiet --collect
+      scope=(${config.systemd.package}/bin/systemd-run --user --scope --quiet --collect
         --expand-environment=no --description="cbox session"
         -p OOMPolicy=continue -p MemoryAccounting=yes --)
       if "''${scope[@]}" true 2> /dev/null; then
@@ -65,11 +97,73 @@
         echo "            session down with it" >&2
       fi
     ''}
+    bash=${lib.getExe pkgs.bashInteractive}
     if [ "$#" -eq 0 ]; then
-      exec "''${wrap[@]}" bash -l
+      exec "''${wrap[@]}" "$bash" -l
     fi
-    exec "''${wrap[@]}" bash -lc 'exec "$@"' cbox-enter "$@"
+    exec "''${wrap[@]}" "$bash" -lc 'exec "$@"' cbox-enter "$@"
   '';
+
+  # `cbox --devshell`: the project's devshell, as `nix print-dev-env` writes
+  # it, worked out by the first session into the box for every session after
+  # it. Every box starts with an empty store, so each box builds it again.
+  # Runs as the agent: it evaluates and builds what /work says, which the
+  # agent can write anyway, and nothing of it runs on the host.
+  #
+  # $1 is the directory cbox-setup made for it, $2 the project. Leaves
+  # env.sh there when the project has a devshell and `none` when it has none.
+  # On failure it leaves neither, so the next session tries again.
+  cbox-devshell = let
+    nix = "${config.nix.package}/bin/nix";
+    flock = "${pkgs.util-linux}/bin/flock";
+    system = pkgs.stdenv.hostPlatform.system;
+  in
+    pkgs.writeShellScript "cbox-devshell" ''
+      set -eu
+      d=$1 dir=$2
+
+      # One session works it out; one that starts meanwhile waits for it.
+      exec 9> "$d/lock"
+      if ! ${flock} -n 9; then
+        echo "cbox: waiting for another session to set up the devshell" >&2
+        ${flock} 9
+      fi
+      if [ -e "$d/env.sh" ] || [ -e "$d/none" ]; then
+        exit 0
+      fi
+
+      # What `nix develop` would take, without its fallback to the default
+      # package: entering that can mean building the whole project first.
+      # The flake is spelled out because builtins.getFlake reads a bare path
+      # as path:, which copies untracked files too, where the CLI takes a git
+      # checkout as git+file. stdin is /dev/null so Nix asks nothing, such as
+      # whether to take a flake's nixConfig; the agent isn't a trusted user,
+      # so the daemon would ignore it anyway.
+      args=()
+      if [ -e "$dir/flake.nix" ]; then
+        if [ -e "$dir/.git" ]; then flake=git+file://$dir; else flake=path:$dir; fi
+        has=$(CBOX_FLAKE=$flake ${nix} eval --impure --raw --expr '
+          let s = (builtins.getFlake (builtins.getEnv "CBOX_FLAKE")).devShells or {};
+          in if s ? "${system}" && s."${system}" ? default then "1" else "0"
+        ' < /dev/null)
+        if [ "$has" = 1 ]; then
+          args=(--no-write-lock-file "$flake#devShells.${system}.default")
+        fi
+      fi
+      if [ "''${#args[@]}" -eq 0 ] && [ -e "$dir/shell.nix" ]; then
+        args=(--file "$dir/shell.nix")
+      fi
+      if [ "''${#args[@]}" -eq 0 ]; then
+        touch "$d/none" # cbox-enter says so if the mode asks for one
+        exit 0
+      fi
+
+      echo "cbox: entering the devshell of $dir" >&2
+      # --profile is a GC root: a nix-collect-garbage in the box can't take
+      # the devshell away from the sessions using it.
+      ${nix} print-dev-env --profile "$d/profile" "''${args[@]}" < /dev/null > "$d/env.sh.new"
+      mv "$d/env.sh.new" "$d/env.sh"
+    '';
 
   # ~/.claude/CLAUDE.md: what's always true of a box, then what depends on
   # its options.
@@ -83,6 +177,10 @@
       project's `nix develop`. `nixpkgs` is the tree this box was built from,
       already on disk; `nixpkgs/nixpkgs-unstable#<pkg>` fetches the newest.
       Prebuilt Linux binaries (npm/pip downloads) run via nix-ld.
+    - If `$IN_NIX_SHELL` is set, your session started in the project's
+      devshell, as it was when the box's first session began. After editing
+      what defines it, run commands through `nix develop -c` (or
+      `nix-shell --run` for a shell.nix) to get the new one.
     - A virtual display runs at DISPLAY=:99 (1920x1080). Headed browsers and
       Electron apps work there. Browsers on PATH: `chromium`,
       `google-chrome-stable`. The human may be watching over VNC.
@@ -701,6 +799,19 @@ in {
 
           if has lan && [ "$(cred lan)" = 1 ]; then
             nft delete table inet cbox-egress
+          fi
+
+          # cbox --devshell. The directory being there is what asks cbox-enter
+          # for the devshell, and it's the agent's, which cbox-devshell runs
+          # as. The mode beside it is root's, like the rest of /run/cbox.
+          if has devshell; then
+            case $(cred devshell) in
+              auto | always)
+                install -d -o agent -g users -m 0700 /run/cbox/devshell
+                cred devshell > /run/cbox/devshell-mode
+                chmod 0644 /run/cbox/devshell-mode
+                ;;
+            esac
           fi
 
           # Host git executes hooks and config from .git (core.fsmonitor on
