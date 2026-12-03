@@ -297,6 +297,7 @@
     + lib.optionalString cfg.kvm kvmNotes
     + lib.optionalString (!cfg.nixSandbox) sandboxNotes
     + lib.optionalString cfg.memoryGuard.enable memoryNotes
+    + cfg.extraNotes
     + lib.optionalString cfg.rtk.enable "\n@RTK.md\n"
   );
 
@@ -309,7 +310,20 @@
     cp "$HOME/.claude/RTK.md" "$out"
   '';
 in {
+  # Each optional part of the box with more than a few lines to it, in a file
+  # of its own, so what it adds is all in one place.
+  imports = [./rust.nix];
+
   options.cbox = {
+    extraNotes = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      internal = true;
+      description = ''
+        Bullets for the agent's ~/.claude/CLAUDE.md, from the modules in
+        `imports`, after the ones about the box itself.
+      '';
+    };
     claudeDefaultMode = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = "auto";

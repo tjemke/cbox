@@ -88,6 +88,13 @@ that cache has gets built in the box.
 
 `CBOX_DEVSHELL` sets it for every box, `--devshell=WHEN` for one.
 
+For Rust, `cbox.rust.enable = true;` in a guest module puts a toolchain in the
+image (cargo, rustc, clippy, rustfmt and a C compiler to link with, from the
+image's nixpkgs), so a box doesn't fetch several hundred MiB into its empty
+store before it can build. `cbox.rust.packages` takes another list, or an empty
+one when your projects' devshells bring their own. Off, which is the default,
+the image has none of it.
+
 [rtk](https://github.com/rtk-ai/rtk) is installed with its Claude Code hook,
 so Bash output (git, cargo, test runners, grep, …) is condensed before it
 reaches the agent's context. `rtk gain` inside the box shows the savings. The
