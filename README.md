@@ -108,6 +108,14 @@ over all of this, as it wins over a project's `build.target-dir`;
 `cbox.rust.targetDir = null;` turns it off. Pointing a host shell at a
 directory in `.cbox/target` works, as long as it uses the same rustc.
 
+Nothing in cargo cleans a target dir, and each new rustc, as after an image
+update, starts a full set of builds next to the old one. So a box deletes a
+rustc's directory once no session has started with it for 30 days
+(`cbox.rust.targetRetentionDays`, `null` to keep everything), and only when no
+other box had the project open as it started. A host shell using one of these
+directories doesn't count. Deleting `.cbox/target` is always safe while no box
+is running on the project.
+
 [rtk](https://github.com/rtk-ai/rtk) is installed with its Claude Code hook,
 so Bash output (git, cargo, test runners, grep, …) is condensed before it
 reaches the agent's context. `rtk gain` inside the box shows the savings. The

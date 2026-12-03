@@ -7,12 +7,35 @@
 }: let
   cfg = config.cbox.rust;
   coreutils = "${pkgs.coreutils}/bin";
+  days = cfg.targetRetentionDays;
+
+  # What no session has started with for cbox.rust.targetRetentionDays: an
+  # earlier rustc's, such as the image's before an update. $1 is targetDir,
+  # $2 the directory the session starts with, which stays. Only directories
+  # with a .cbox-used, which are ours. Renamed first, which is instant, and
+  # then deleted in the background, since deleting gigabytes over virtiofs
+  # isn't; a later session finishes whatever is left.
+  cleanupScript = pkgs.writeShellScript "cbox-cargo-target-cleanup" ''
+    set -eu
+    root=$1 keep=$2
+    for d in "$root"/*/; do
+      d=''${d%/}
+      [ "$d" != "$keep" ] && [ -f "$d/.cbox-used" ] || continue
+      if [ -n "$(${pkgs.findutils}/bin/find "$d/.cbox-used" -mtime +${toString days})" ]; then
+        ${coreutils}/mv -T "$d" "$root/.trash-''${d##*/}-$$" 2> /dev/null || true
+      fi
+    done
+    set -- "$root"/.trash-*
+    if [ -e "$1" ]; then
+      ${pkgs.util-linux}/bin/setsid -f ${coreutils}/rm -rf -- "$@" < /dev/null > /dev/null 2>&1
+    fi
+  '';
 
   # Prints the target dir for the rustc on PATH, which is the devshell's when
   # the session started in one, or nothing when there is no rustc to build
   # with. One per rustc: cargo names what each rustc builds apart from what
   # any other builds anyway (`rustc -vV` goes into every hash), so nothing is
-  # shared between them, and a directory per rustc is what cleanup can go by.
+  # shared between them, and a directory per rustc is what cleanup goes by.
   targetScript = pkgs.writeShellScript "cbox-cargo-target" ''
     set -eu
     root=$1
@@ -30,6 +53,9 @@
       [ -e "$root/.gitignore" ] || printf '*\n' > "$root/.gitignore"
       printf '%s\n' "$info" > "$dir/.cbox-rustc"
       ${coreutils}/touch "$dir/.cbox-used"
+      # Only here, where no other box was on the directory when this one
+      # started: an older box still running would be using one of the others.
+      ${lib.optionalString (days != null) ''${cleanupScript} "$root" "$dir"''}
     fi
     printf '%s\n' "$dir"
   '';
@@ -74,6 +100,27 @@ in {
         In a box that another box shared the directory with when it started,
         it is ~/.cache/cbox/cargo-target on the box's own disk instead, gone
         with the box. null leaves cargo's default, the project's target/.
+      '';
+    };
+    targetRetentionDays = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = 30;
+      description = ''
+        Delete a rustc's directory in `targetDir` once no session has
+        started with that rustc for this many days. That is what an image
+        update leaves behind: a full set of builds for the rustc it
+        replaced, which nothing uses again, since cargo never shares files
+        between two rustcs. Kept this long in case you go back. A box only
+        deletes when no other box had the directory open as it started, and
+        never the directory of the rustc it is starting with. null keeps
+        everything; deleting `targetDir` is always safe while no box is
+        running on the project.
+
+        A host shell pointed at one of these directories doesn't count as
+        using it: after this many days without a session on that rustc, a
+        box deletes it. Within one rustc's directory, crates that
+        Cargo.lock no longer names and rustc's incremental caches pile up
+        until `cargo clean`.
       '';
     };
   };
