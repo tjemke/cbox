@@ -7,5 +7,5 @@ description = "cbox's `persist-global` feature: Claude Code settings carried fro
 
 [dependencies]
 anyhow.workspace = true
-cbox-protocol = { path = "../cbox-protocol" }
-serde_json = "1"
+cbox-protocol = { path = "../cbox-protocol", features = ["persist-global"] }
+serde_json.workspace = true

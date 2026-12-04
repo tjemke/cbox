@@ -78,6 +78,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cbox-guest"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cbox-protocol",
+ "serde_json",
+]
+
+[[package]]
 name = "cbox-persist-global"
 version = "0.1.0"
 dependencies = [
@@ -89,6 +98,9 @@ dependencies = [
 [[package]]
 name = "cbox-protocol"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "clap"

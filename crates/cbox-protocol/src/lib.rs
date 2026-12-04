@@ -124,6 +124,34 @@ pub mod persist_global {
     pub const SETTINGS: &str = ".claude/settings.json";
     /// Claude Code's state, which holds some settings too.
     pub const CLAUDE_JSON: &str = ".claude.json";
+    /// All of them. A box applies only these, whatever else a hand-over
+    /// names.
+    pub const FILES: [&str; 2] = [SETTINGS, CLAUDE_JSON];
+
+    #[cfg(feature = "persist-global")]
+    pub use handover::{decode, encode, Handover};
+
+    #[cfg(feature = "persist-global")]
+    mod handover {
+        use std::collections::BTreeMap;
+
+        use serde_json::{Map, Value};
+
+        /// The [`cred::PERSIST_GLOBAL`](crate::cred::PERSIST_GLOBAL) entry:
+        /// per file, by its path, the keys to set in it. The host has already
+        /// filtered them: listed keys with scalar values only. The box merges
+        /// them over what the image seeded, one level deep.
+        pub type Handover = BTreeMap<String, Map<String, Value>>;
+
+        pub fn encode(h: &Handover) -> Vec<u8> {
+            serde_json::to_vec(h).expect("a map of JSON objects serializes")
+        }
+
+        /// Fails on anything but an object of objects.
+        pub fn decode(raw: &[u8]) -> serde_json::Result<Handover> {
+            serde_json::from_slice(raw)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -147,6 +175,21 @@ mod tests {
         for bad in ["", "a b", "a,b", "a=b", "*", "hostkey.pub", "A"] {
             assert!(!cred::is_valid_name(bad), "{bad}");
         }
+    }
+
+    #[cfg(feature = "persist-global")]
+    #[test]
+    fn handover_round_trips_and_wants_objects() {
+        let mut h = persist_global::Handover::new();
+        let mut keys = serde_json::Map::new();
+        keys.insert("model".into(), "opus".into());
+        h.insert(persist_global::SETTINGS.into(), keys);
+        assert_eq!(
+            persist_global::decode(&persist_global::encode(&h)).unwrap(),
+            h
+        );
+        assert!(persist_global::decode(br#"{".claude.json": "model"}"#).is_err());
+        assert!(persist_global::decode(b"[]").is_err());
     }
 
     #[test]

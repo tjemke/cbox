@@ -1,5 +1,14 @@
 # Working on cbox
 
+## What goes where
+
+Nix declares: options, packages, systemd units, tmpfiles, the image. Rust
+does anything with logic in it, on the host in `cbox` and in the box in
+`cbox-guest`, one binary with a subcommand per job. Shell is left only where
+bash itself is the point, such as sourcing a devshell's `env.sh`, and stays a
+few lines that call into Rust for the rest. Don't add logic to a
+`writeShellScript` in a .nix file; give it a subcommand.
+
 ## What the host and the box share
 
 Anything the host and the box both have to agree on (`cred/` entries, paths

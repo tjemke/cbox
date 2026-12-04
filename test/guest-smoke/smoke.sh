@@ -145,8 +145,10 @@ expect "persist.global keeps nothing unlisted" "$?" 1
 box "$dir" -- sh -c '
   f=$HOME/.claude/settings.json
   jaq -r ".'"$key"' // \"missing\"" "$f" > /work/persist.out
+  stat -c %a "$f" > /work/persist-mode.out
 '
 expect "a later box starts with the kept key" "$(found persist.out)" carried
+expect "the settings file it was handed is the agent's alone" "$(found persist-mode.out)" 600
 
 echo
 if [ "$failed" -eq 0 ]; then

@@ -64,13 +64,15 @@ in
     pname = "cbox";
     version = (lib.importTOML ./Cargo.toml).workspace.package.version;
 
-    # Only the Rust sources, so editing guest.nix doesn't rebuild the binary.
+    # Only the host's Rust sources, so editing guest.nix or cbox-guest doesn't
+    # rebuild the binary. cargo drops the missing member from its copy of
+    # Cargo.lock, as in guest-package.nix.
     src = lib.fileset.toSource {
       root = ./.;
       fileset = lib.fileset.unions [
         ./Cargo.toml
         ./Cargo.lock
-        ./crates
+        (lib.fileset.difference ./crates ./crates/cbox-guest)
       ];
     };
     cargoLock.lockFile = ./Cargo.lock;

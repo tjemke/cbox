@@ -25,7 +25,8 @@ use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 use anyhow::{Context, Result};
-use cbox_protocol::{persist_global, GUEST_HOME};
+use cbox_protocol::persist_global::{self, Handover};
+use cbox_protocol::GUEST_HOME;
 use serde_json::{Map, Value};
 
 /// The files keys are kept from: their name in `persist-global.json` and in
@@ -48,23 +49,23 @@ const MAX_STRING: usize = 1024;
 /// What this box was handed, per file, so that only what changed in it is
 /// written back: a box that never touched `model` must not undo another box's
 /// `/model` from in between just because it exits later.
-pub struct Given(Map<String, Value>);
+pub struct Given(Handover);
 
 /// Read the store and put the kept keys into `persist-global` in the session's
 /// `cred/` directory.
 pub fn hand_over(store: &Path, cred: &Path) -> Result<Given> {
     let stored = read_store(store);
-    let mut given = Map::new();
+    let mut given = Handover::new();
     for (file, var) in FILES {
-        let kept = keep(stored.get(file), &keys(var));
+        let kept = keep(stored.get(file).and_then(Value::as_object), &keys(var));
         if !kept.is_empty() {
-            given.insert(file.to_string(), Value::Object(kept));
+            given.insert(file.to_string(), kept);
         }
     }
     if !given.is_empty() {
         fs::write(
             cred.join(cbox_protocol::cred::PERSIST_GLOBAL),
-            serde_json::to_vec(&given).expect("a Map serializes"),
+            persist_global::encode(&given),
         )?;
     }
     Ok(Given(given))
@@ -105,11 +106,11 @@ type Change = (&'static str, String, Option<Value>);
 fn changed(
     file: &'static str,
     keys: &[String],
-    before: Option<&Value>,
+    before: Option<&Map<String, Value>>,
     now: &Value,
 ) -> Vec<Change> {
     let before = keep(before, keys);
-    let now = keep(Some(now), keys);
+    let now = keep(now.as_object(), keys);
     keys.iter()
         .filter(|k| now.get(*k) != before.get(*k))
         .map(|k| (file, k.clone(), now.get(k).cloned()))
@@ -151,8 +152,8 @@ fn keys(var: &str) -> Vec<String> {
 /// The listed keys of an object, those with scalar values only. Objects and
 /// arrays are where hooks, MCP servers, plugin lists and environment
 /// variables live, so none of them come across even under a listed key.
-fn keep(obj: Option<&Value>, keys: &[String]) -> Map<String, Value> {
-    let Some(obj) = obj.and_then(Value::as_object) else {
+fn keep(obj: Option<&Map<String, Value>>, keys: &[String]) -> Map<String, Value> {
+    let Some(obj) = obj else {
         return Map::new();
     };
     keys.iter()
@@ -273,10 +274,9 @@ mod tests {
             "absent",
         ]);
         assert_eq!(
-            Value::Object(keep(Some(&file), &keys)),
+            Value::Object(keep(file.as_object(), &keys)),
             json!({"model": "opus", "verbose": true, "cleanupPeriodDays": 30})
         );
-        assert!(keep(Some(&json!(["model"])), &keys).is_empty());
         assert!(keep(None, &keys).is_empty());
     }
 
@@ -284,9 +284,10 @@ mod tests {
     fn only_what_a_box_changed_is_stored() {
         let keys = names(&["model", "theme", "verbose"]);
         let given = json!({"model": "opus", "theme": "dark"});
+        let handed = given.as_object();
         // model changed, theme taken out, verbose new, hooks never listed.
         let now = json!({"model": "sonnet", "verbose": true, "hooks": {}});
-        let changes = changed("f", &keys, Some(&given), &now);
+        let changes = changed("f", &keys, handed, &now);
         assert_eq!(
             changes,
             vec![
@@ -296,12 +297,12 @@ mod tests {
             ]
         );
         // A box that changed nothing leaves alone what another stored since.
-        assert!(changed("f", &keys, Some(&given), &given).is_empty());
+        assert!(changed("f", &keys, handed, &given).is_empty());
         // A value that would not be kept is not a change either.
         assert!(changed(
             "f",
             &keys,
-            Some(&given),
+            handed,
             &json!({"model": "opus", "theme": "dark", "verbose": [1]})
         )
         .is_empty());

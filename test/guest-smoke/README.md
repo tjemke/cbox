@@ -10,7 +10,8 @@ and the host judges that and cbox's exit status. No token, no model.
 What it covers: boot and the command's exit status and arguments, `--env`,
 `--git ro|rw`, `--devshell=always|auto` on a project without a devshell, a
 second box on the same directory being told it shares it, and
-`persist.global` carrying a listed key to a later box and nothing unlisted.
+`persist.global` carrying a listed key to a later box and nothing unlisted,
+in a settings file only the agent can read.
 A change that moves another piece into Rust adds the checks for it.
 
 ## Run it

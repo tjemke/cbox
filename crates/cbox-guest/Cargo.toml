@@ -1,0 +1,11 @@
+[package]
+name = "cbox-guest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "cbox's side in the box: one subcommand per job the box does for a session"
+
+[dependencies]
+anyhow.workspace = true
+cbox-protocol = { path = "../cbox-protocol", features = ["persist-global"] }
+serde_json.workspace = true
