@@ -8,4 +8,7 @@ description = "cbox's side in the box: one subcommand per job the box does for a
 [dependencies]
 anyhow.workspace = true
 cbox-protocol = { path = "../cbox-protocol", features = ["persist-global"] }
+clap.workspace = true
+libc.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"

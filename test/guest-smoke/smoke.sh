@@ -11,9 +11,10 @@
 # FLAKE is the cbox to test, the checkout this script is in by default
 # (git+file: takes uncommitted edits to tracked files along). Give
 # `git+file://$PWD?rev=COMMIT` to test a commit. It builds that cbox with
-# mkCbox and one persist.global key, so the persist-global checks have
-# something to carry; the image is the same as without it. Settings kept
-# for later boxes go to a scratch XDG_STATE_HOME, not yours.
+# mkCbox: one persist.global key, so the persist-global checks have
+# something to carry, and an image with cbox.rust and cbox.persist.project
+# on. Settings kept for later boxes go to a scratch XDG_STATE_HOME, not
+# yours.
 #
 # Exits 0 when every check passes, 1 otherwise. Files are kept either way.
 set -u
@@ -30,6 +31,11 @@ out=$(SMOKE_FLAKE=$flake nix build --no-link --print-out-paths --impure --expr '
     f.lib.mkCbox {
       pkgs = f.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
       persist.global.settings = ["'"$key"'"];
+      image.modules = [{
+        cbox.rust.enable = true;
+        cbox.persist.project.sessions = true;
+        cbox.persist.project.shellHistory = true;
+      }];
     }
 ') || { echo "smoke: build failed" >&2; exit 2; }
 cbox=$out/bin/cbox
@@ -60,6 +66,8 @@ box() {
 }
 # What the box left in $dir/$1, or nothing.
 found() { cat "$dir/$1" 2>/dev/null; }
+# yes or no: whether the command succeeds.
+holds() { if "$@"; then echo yes; else echo no; fi; }
 
 # --- boot, exit status, the command's own arguments ---------------------------
 
@@ -119,13 +127,66 @@ for _ in $(seq 300); do
   sleep 1
 done
 if [ -e "$dir/a-up" ]; then
-  box "$dir" -- sh -c 'if [ -e /run/cbox/shared ]; then echo shared; else echo alone; fi > /work/shared.out'
+  box "$dir" -- sh -c '
+    if [ -e /run/cbox/shared ]; then echo shared; else echo alone; fi > /work/shared.out
+    case $CARGO_TARGET_DIR in
+      "$HOME"/.cache/cbox/cargo-target/*) echo own-disk ;;
+      *) echo "$CARGO_TARGET_DIR" ;;
+    esac > /work/shared-target.out
+  '
   expect "a second box on a directory is told it shares it" "$(found shared.out)" shared
+  expect "a second box builds on its own disk" "$(found shared-target.out)" own-disk
 else
   fail "a second box on a directory is told it shares it: the first box never came up"
 fi
 touch "$dir/a-stop"
 wait "$first"
+
+# --- cbox.persist.project ----------------------------------------------------------
+
+box "$dir" -- sh -c '
+  mkdir -p ~/.claude/todos && echo kept > ~/.claude/todos/smoke
+  echo "{\"display\": \"smoke\"}" >> ~/.claude/history.jsonl
+  readlink ~/.claude/todos > /work/link.out
+  printf %s "$HISTFILE" > /work/histfile.out
+'
+expect "sessions: ~/.claude/todos is kept in the project" "$(found link.out)" /work/.cbox/claude/todos
+expect "shellHistory: bash history is kept in the project" "$(found histfile.out)" /work/.cbox/bash_history
+expect "the project's state directory ignores itself" "$(cat "$dir/.cbox/.gitignore" 2> /dev/null)" "*"
+box "$dir" -- sh -c '
+  cat ~/.claude/todos/smoke > /work/todo.out
+  grep -c smoke ~/.claude/history.jsonl > /work/history.out
+'
+expect "a later box has the todos" "$(found todo.out)" kept
+expect "a later box has the prompt history" "$(found history.out)" 1
+
+# --- cbox.rust ----------------------------------------------------------------------
+#
+# Three directories as earlier rustcs would have left them: one no session
+# has used for 40 days, one used yesterday, and one without .cbox-used,
+# which isn't cbox's. Only the first goes.
+
+target=$dir/.cbox/target
+mkdir -p "$target/stale" "$target/recent" "$target/foreign"
+touch -d '40 days ago' "$target/stale/.cbox-used"
+touch -d '1 day ago' "$target/recent/.cbox-used"
+box "$dir" -- sh -c '
+  printf %s "$CARGO_TARGET_DIR" > /work/target.out
+  printf "%s\n" "$(rustc -vV)" | sha256sum | cut -c1-16 > /work/key.out
+  # The deleting goes on in the background; give it a minute.
+  for _ in $(seq 60); do
+    ls -d /work/.cbox/target/.trash-* > /dev/null 2>&1 || break
+    sleep 1
+  done
+'
+rustc_key=$(found key.out)
+expect "cargo builds in .cbox/target, named for the rustc" "$(found target.out)" "/work/.cbox/target/$rustc_key"
+expect "the session's target dir is marked used" \
+  "$(holds test -n "$rustc_key" -a -e "$target/$rustc_key/.cbox-used")" yes
+expect "a target dir unused for 40 days is deleted" \
+  "$(holds sh -c '[ -e "$1/stale" ] || ls -d "$1"/.trash-* > /dev/null 2>&1' sh "$target")" no
+expect "recent target dirs, and ones that aren't cbox's, stay" \
+  "$(holds test -e "$target/recent" -a -e "$target/foreign")" yes
 
 # --- persist.global ----------------------------------------------------------------
 #

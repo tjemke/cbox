@@ -225,43 +225,13 @@
       (`cbox --mem`). Big Rust crates can need many GiB for a single rustc.
   '';
   # cbox.persist.project: per-project state in the shared directory, under
-  # /work/<dir>. Paths are relative to ~/.claude, mirrored there.
-  persistedClaude = lib.optionals cfg.persist.project.sessions [
-    "projects/-work" # transcripts, and the project's auto-memory
-    "file-history" # checkpoints behind /rewind
-    "todos"
-    "plans"
-  ];
+  # /work/<dir>; cbox-guest persist-project sets it up.
   persistingProject = cfg.persist.project.sessions || cfg.persist.project.shellHistory;
   persistProjectDir = "/work/${cfg.persist.project.dir}";
 
-  # Runs as the agent, never as root: everything under /work is the agent's
-  # to plant symlinks in, and root following one would write wherever it
-  # pointed.
-  persistProjectSetup = pkgs.writeShellScript "cbox-persist-project" ''
-    set -eu
-    d=${persistProjectDir}
-    c=/home/agent/.claude
-    mkdir -p "$d"
-    # Transcripts and history can hold anything the agent saw; keep them
-    # out of commits without touching the project's own .gitignore.
-    [ -e "$d/.gitignore" ] || printf '*\n' > "$d/.gitignore"
-    ${lib.concatMapStrings (p: ''
-        mkdir -p "$d/claude/${p}" "$(dirname "$c/${p}")"
-        ln -sfn "$d/claude/${p}" "$c/${p}"
-      '')
-      persistedClaude}
-    ${lib.optionalString cfg.persist.project.sessions ''
-      # The up-arrow history. One file shared by every project on a normal
-      # install; every box sees only /work, so it is per project here.
-      touch "$d/claude/history.jsonl"
-      ln -sfn "$d/claude/history.jsonl" "$c/history.jsonl"
-    ''}
-  '';
-
   # cbox's side in the box (crates/cbox-guest): cbox-setup and the rest call
   # its subcommands for anything with logic in it.
-  cbox-guest = lib.getExe (pkgs.callPackage ./guest-package.nix {});
+  cbox-guest = lib.getExe cfg.guestPackage;
 
   # One bullet, wrapped like the rest of CLAUDE.md.
   persistNotes =
@@ -303,6 +273,13 @@ in {
   imports = [./rust.nix];
 
   options.cbox = {
+    guestPackage = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.callPackage ./guest-package.nix {};
+      defaultText = lib.literalExpression "cbox-guest, built from crates/cbox-guest";
+      internal = true;
+      description = "cbox's side in the box, for the modules in `imports` to call.";
+    };
     enterCommands = lib.mkOption {
       type = lib.types.lines;
       default = "";
@@ -851,7 +828,12 @@ in {
               || echo "cbox-setup: could not restore settings from earlier boxes" >&2
           fi
           ${lib.optionalString persistingProject ''
-            runuser -u agent -- ${persistProjectSetup} \
+            # As the agent, never as root: everything under /work is the
+            # agent's to plant symlinks in, and root following one would
+            # write wherever it pointed.
+            runuser -u agent -- ${cbox-guest} persist-project \
+              --dir ${lib.escapeShellArg persistProjectDir} \
+              ${lib.optionalString cfg.persist.project.sessions "--sessions"} \
               || echo "cbox-setup: could not set up ${persistProjectDir}" >&2
           ''}
 

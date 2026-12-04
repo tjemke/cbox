@@ -6,59 +6,7 @@
   ...
 }: let
   cfg = config.cbox.rust;
-  coreutils = "${pkgs.coreutils}/bin";
   days = cfg.targetRetentionDays;
-
-  # What no session has started with for cbox.rust.targetRetentionDays: an
-  # earlier rustc's, such as the image's before an update. $1 is targetDir,
-  # $2 the directory the session starts with, which stays. Only directories
-  # with a .cbox-used, which are ours. Renamed first, which is instant, and
-  # then deleted in the background, since deleting gigabytes over virtiofs
-  # isn't; a later session finishes whatever is left.
-  cleanupScript = pkgs.writeShellScript "cbox-cargo-target-cleanup" ''
-    set -eu
-    root=$1 keep=$2
-    for d in "$root"/*/; do
-      d=''${d%/}
-      [ "$d" != "$keep" ] && [ -f "$d/.cbox-used" ] || continue
-      if [ -n "$(${pkgs.findutils}/bin/find "$d/.cbox-used" -mtime +${toString days})" ]; then
-        ${coreutils}/mv -T "$d" "$root/.trash-''${d##*/}-$$" 2> /dev/null || true
-      fi
-    done
-    set -- "$root"/.trash-*
-    if [ -e "$1" ]; then
-      ${pkgs.util-linux}/bin/setsid -f ${coreutils}/rm -rf -- "$@" < /dev/null > /dev/null 2>&1
-    fi
-  '';
-
-  # Prints the target dir for the rustc on PATH, which is the devshell's when
-  # the session started in one, or nothing when there is no rustc to build
-  # with. One per rustc: cargo names what each rustc builds apart from what
-  # any other builds anyway (`rustc -vV` goes into every hash), so nothing is
-  # shared between them, and a directory per rustc is what cleanup goes by.
-  targetScript = pkgs.writeShellScript "cbox-cargo-target" ''
-    set -eu
-    root=$1
-    command -v rustc > /dev/null || exit 0
-    info=$(rustc -vV) || exit 0 # a rustup proxy with no toolchain, say
-    key=$(printf '%s\n' "$info" | ${coreutils}/sha256sum | ${coreutils}/cut -c1-16)
-    if [ -e /run/cbox/shared ]; then
-      # Another box had /work open when this one started, and nothing keeps
-      # two cargos in different boxes apart. This box builds on its own disk.
-      dir=$HOME/.cache/cbox/cargo-target/$key
-      ${coreutils}/mkdir -p "$dir"
-    else
-      dir=$root/$key
-      ${coreutils}/mkdir -p "$dir"
-      [ -e "$root/.gitignore" ] || printf '*\n' > "$root/.gitignore"
-      printf '%s\n' "$info" > "$dir/.cbox-rustc"
-      ${coreutils}/touch "$dir/.cbox-used"
-      # Only here, where no other box was on the directory when this one
-      # started: an older box still running would be using one of the others.
-      ${lib.optionalString (days != null) ''${cleanupScript} "$root" "$dir"''}
-    fi
-    printf '%s\n' "$dir"
-  '';
 in {
   options.cbox.rust = {
     enable = lib.mkEnableOption ''
@@ -130,7 +78,11 @@ in {
     cbox.enterCommands = lib.mkIf (cfg.targetDir != null) ''
       # cbox.rust.targetDir (see rust.nix).
       if [ -z "''${CARGO_TARGET_DIR:-}" ]; then
-        if cbox_target=$(${targetScript} ${lib.escapeShellArg cfg.targetDir}); then
+        # cbox-guest cargo-target picks the directory for the session's
+        # rustc (the devshell's, when there is one) and cleans up the others.
+        if cbox_target=$(${lib.getExe config.cbox.guestPackage} cargo-target \
+          ${lib.escapeShellArg cfg.targetDir} \
+          ${lib.optionalString (days != null) "--retention-days ${toString days}"}); then
           if [ -n "$cbox_target" ]; then export CARGO_TARGET_DIR=$cbox_target; fi
         else
           echo "cbox-enter: no target dir of the box's own; cargo builds in the project's" >&2

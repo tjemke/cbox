@@ -11,14 +11,18 @@ What it covers: boot and the command's exit status and arguments, `--env`,
 `--git ro|rw`, `--devshell=always|auto` on a project without a devshell, a
 second box on the same directory being told it shares it, and
 `persist.global` carrying a listed key to a later box and nothing unlisted,
-in a settings file only the agent can read.
+in a settings file only the agent can read, `cbox.persist.project` keeping
+Claude Code's sessions and bash history in the project, and `cbox.rust`'s
+target dir: named for the rustc as before, on the box's own disk when
+another box shares the directory, and cleaned up after 40 days unused.
 A change that moves another piece into Rust adds the checks for it.
 
 ## Run it
 
-On the host. It builds cbox (and, the first time, its image) from a flake,
-with one `persist.global` key so those checks have something to carry; the
-image is the same as without it. Then it boots about ten boxes, a few
+On the host. It builds cbox and its image from a flake, with one
+`persist.global` key so those checks have something to carry, and
+`cbox.rust` and `cbox.persist.project` on in the image, which makes it an
+image of its own: the first run builds it. Then it boots about ten boxes, a few
 seconds to a minute each once the image is built. Kept settings go to a
 scratch `XDG_STATE_HOME`, not yours.
 
