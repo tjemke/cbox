@@ -25,18 +25,19 @@ use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
 use anyhow::{Context, Result};
+use cbox_protocol::{persist_global, GUEST_HOME};
 use serde_json::{Map, Value};
 
 /// The files keys are kept from: their name in `persist-global.json` and in
 /// the `cred/persist-global` hand-over (their path under the guest's home), and the
 /// variable the Nix wrapper lists their keys in.
 const FILES: [(&str, &str); 2] = [
-    (".claude/settings.json", "CBOX_PERSIST_GLOBAL_SETTINGS"),
-    (".claude.json", "CBOX_PERSIST_GLOBAL_CLAUDE_JSON"),
+    (persist_global::SETTINGS, "CBOX_PERSIST_GLOBAL_SETTINGS"),
+    (
+        persist_global::CLAUDE_JSON,
+        "CBOX_PERSIST_GLOBAL_CLAUDE_JSON",
+    ),
 ];
-
-/// Where the guest keeps them; see guest.nix.
-const GUEST_HOME: &str = "/home/agent";
 
 /// ~/.claude.json carries caches and per-project state and grows to tens of
 /// KiB; anything far past that is not a settings file.
@@ -62,7 +63,7 @@ pub fn hand_over(store: &Path, cred: &Path) -> Result<Given> {
     }
     if !given.is_empty() {
         fs::write(
-            cred.join("persist-global"),
+            cred.join(cbox_protocol::cred::PERSIST_GLOBAL),
             serde_json::to_vec(&given).expect("a Map serializes"),
         )?;
     }

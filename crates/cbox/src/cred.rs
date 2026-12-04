@@ -1,10 +1,9 @@
 //! Per-session credentials and settings.
 //!
-//! Every file in `cred/` becomes one `-fw_cfg name=opt/cbox/<basename>` entry
-//! on QEMU's command line (see guest.nix's `extraArgsScript`), so this
-//! directory's contents are exactly what the guest gets. They are passed as
-//! *files* rather than strings so nothing secret lands in argv, where any other
-//! user on the host could read it out of /proc.
+//! Every file in `cred/` becomes one fw_cfg entry for the box (see
+//! [`write_runtime_args`]), so this directory's contents are exactly what the
+//! guest gets. What each entry holds, and how it is spelled, is
+//! cbox-protocol's: the guest reads the same names and bytes.
 //!
 //! QEMU reads them all at startup, after which [`discard`] takes them away
 //! again — the running box keeps its copies under /run/cbox.
@@ -15,8 +14,8 @@ use std::process::Command;
 use std::{env, fs};
 
 use anyhow::{bail, Context, Result};
+use cbox_protocol::{cred, env_file, FW_CFG_PREFIX};
 
-use crate::ssh::quote;
 use crate::{Devshell, GitMode};
 
 /// Write the session's keys and settings. The client key logs in; the host key
@@ -29,24 +28,24 @@ pub fn write(
     shared: bool,
     pass_env: &[String],
 ) -> Result<()> {
-    let cred = run.join("cred");
+    let dir = run.join("cred");
     keygen(&run.join("client"), "cbox")?;
-    keygen(&cred.join("hostkey"), "cbox-host")?;
+    keygen(&dir.join(cred::HOSTKEY), "cbox-host")?;
 
     // ssh-keygen always writes the public half too; it must not stay in cred/
     // or it would become a pointless extra fw_cfg entry.
-    let hostkey_pub = fs::read_to_string(cred.join("hostkey.pub"))?;
+    let hostkey_pub = fs::read_to_string(dir.join(format!("{}.pub", cred::HOSTKEY)))?;
     fs::write(
         run.join("known_hosts"),
         format!("cbox {}\n", hostkey_pub.trim_end()),
     )?;
-    fs::remove_file(cred.join("hostkey.pub"))?;
+    fs::remove_file(dir.join(format!("{}.pub", cred::HOSTKEY)))?;
 
-    fs::copy(run.join("client.pub"), cred.join("authorized_keys"))?;
-    fs::write(cred.join("git"), format!("{git}\n"))?;
-    fs::write(cred.join("lan"), if lan { "1\n" } else { "0\n" })?;
-    fs::write(cred.join("devshell"), format!("{devshell}\n"))?;
-    fs::write(cred.join("shared"), if shared { "1\n" } else { "0\n" })?;
+    fs::copy(run.join("client.pub"), dir.join(cred::AUTHORIZED_KEYS))?;
+    fs::write(dir.join("git"), format!("{git}\n"))?;
+    fs::write(dir.join("lan"), if lan { "1\n" } else { "0\n" })?;
+    fs::write(dir.join("devshell"), format!("{devshell}\n"))?;
+    fs::write(dir.join("shared"), if shared { "1\n" } else { "0\n" })?;
 
     let set: Vec<(&str, Vec<u8>)> = pass_env
         .iter()
@@ -55,20 +54,37 @@ pub fn write(
             Some((name.as_str(), value.into_vec()))
         })
         .collect();
-    fs::write(cred.join("env"), env_file(&set))?;
+    fs::write(dir.join(cred::ENV), env_file(&set))?;
     Ok(())
 }
 
-/// A shell fragment the guest sources at login. Values are quoted rather than
-/// validated: a token is opaque bytes and may legitimately contain anything.
-fn env_file(vars: &[(&str, Vec<u8>)]) -> Vec<u8> {
-    let mut out = b"# cbox session environment\n".to_vec();
-    for (name, value) in vars {
-        out.extend_from_slice(format!("export {name}=").as_bytes());
-        out.extend_from_slice(&quote(value));
-        out.push(b'\n');
+/// Write `runtime-args`, the hypervisor arguments that change per session:
+/// the vsock CID, and one fw_cfg entry per file in `cred/`. guest.nix's
+/// `extraArgsScript` prints the file, and microvm.nix's runner splices that
+/// into QEMU's command line unquoted, which is why entry names are checked.
+/// Call it once `cred/` is complete.
+pub fn write_runtime_args(run: &Path) -> Result<()> {
+    let cid = crate::session::cid(run)?;
+    let mut names = Vec::new();
+    for entry in fs::read_dir(run.join("cred"))? {
+        let name = entry?.file_name();
+        match name.to_str() {
+            Some(n) if cred::is_valid_name(n) => names.push(n.to_string()),
+            _ => bail!("cred/{} can't be passed to the box", name.to_string_lossy()),
+        }
     }
-    out
+    names.sort();
+    fs::write(run.join("runtime-args"), runtime_args(&cid, &names))?;
+    Ok(())
+}
+
+fn runtime_args(cid: &str, names: &[String]) -> String {
+    let mut args = format!("-device vhost-vsock-pci,guest-cid={cid}");
+    for n in names {
+        args.push_str(&format!(" -fw_cfg name={FW_CFG_PREFIX}{n},file=cred/{n}"));
+    }
+    args.push('\n');
+    args
 }
 
 /// Drop the fw_cfg files once QEMU has read them, so a long-lived session isn't
@@ -89,42 +105,17 @@ fn keygen(path: &Path, comment: &str) -> Result<()> {
     Ok(())
 }
 
-/// `--env` takes a name to copy from our own environment, never `NAME=VALUE`.
-/// Checking the shape up front means [`env_file`] can only ever emit one
-/// assignment per line.
-pub fn is_var_name(s: &str) -> bool {
-    let mut bytes = s.bytes();
-    bytes
-        .next()
-        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn variable_names_are_checked() {
-        for ok in ["PATH", "_x", "A1", "ANTHROPIC_API_KEY"] {
-            assert!(is_var_name(ok), "{ok}");
-        }
-        for bad in ["", "1A", "a-b", "a b", "FOO=bar", "a;id", "a\nb"] {
-            assert!(!is_var_name(bad), "{bad}");
-        }
-    }
-
-    #[test]
-    fn env_file_quotes_values() {
-        let vars = [("ANTHROPIC_API_KEY", b"sk-tok'en with spaces".to_vec())];
+    fn runtime_args_name_every_entry() {
         assert_eq!(
-            String::from_utf8(env_file(&vars)).unwrap(),
-            "# cbox session environment\n\
-             export ANTHROPIC_API_KEY='sk-tok'\\''en with spaces'\n"
-        );
-        assert_eq!(
-            String::from_utf8(env_file(&[])).unwrap(),
-            "# cbox session environment\n"
+            runtime_args("1234", &["env".into(), "git".into()]),
+            "-device vhost-vsock-pci,guest-cid=1234 \
+             -fw_cfg name=opt/cbox/env,file=cred/env \
+             -fw_cfg name=opt/cbox/git,file=cred/git\n"
         );
     }
 }

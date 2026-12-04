@@ -1,22 +1,18 @@
 //! Getting into a box, and handing it text to run.
 //!
-//! Everything here crosses into a shell we don't control the parsing of, so
-//! [`quote`] is load-bearing: it is what keeps a project path or an API token
-//! containing a quote from being read as anything but a literal. Both users of
-//! it are far-end shells — the command ssh carries, and the `cred/env` file the
-//! guest sources at login.
+//! The command ssh carries crosses into a shell we don't control the parsing
+//! of, so cbox-protocol's [`quote`] is load-bearing: it is what keeps a
+//! project path or an argument containing a quote from being read as anything
+//! but a literal.
 
 use std::path::Path;
 use std::process::Command;
 
 use anyhow::Result;
+use cbox_protocol::{quote, GUEST_ENTER, SSH_DEST};
 
 use crate::session;
 use crate::sys::opt;
-
-/// The guest's entry point: applies the session environment, cds to /work, and
-/// execs either CMD or a login shell. See guest.nix.
-const GUEST_ENTER: &str = "/run/current-system/sw/bin/cbox-enter";
 
 /// How long ssh lets a box go quiet before it gives up with 255: a keepalive
 /// every `ALIVE_INTERVAL_S` seconds, `ALIVE_COUNT_MAX` of them unanswered.
@@ -28,23 +24,6 @@ const GUEST_ENTER: &str = "/run/current-system/sw/bin/cbox-enter";
 const ALIVE_INTERVAL_S: u64 = 15;
 const ALIVE_COUNT_MAX: u64 = 8;
 pub const ALIVE_TIMEOUT_S: u64 = ALIVE_INTERVAL_S * ALIVE_COUNT_MAX;
-
-/// POSIX single-quoting, for strings a shell on the far end will re-parse.
-/// Single quotes make every byte literal, so the only case to handle is the
-/// quote itself: close, emit an escaped one, reopen.
-pub fn quote(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len() + 2);
-    out.push(b'\'');
-    for &b in bytes {
-        if b == b'\'' {
-            out.extend_from_slice(br"'\''");
-        } else {
-            out.push(b);
-        }
-    }
-    out.push(b'\'');
-    out
-}
 
 /// One shell-quoted string for the guest's login shell to parse. ssh joins its
 /// trailing arguments with spaces and hands the result to a shell regardless,
@@ -97,7 +76,7 @@ pub fn answers(dir: &Path, limit: std::time::Duration) -> bool {
         return false;
     };
     let Ok(mut child) = c
-        .args(["agent@cbox", "--", "true"])
+        .args([SSH_DEST, "--", "true"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -116,38 +95,13 @@ pub fn answers(dir: &Path, limit: std::time::Duration) -> bool {
 /// the first word of the remote command.
 pub fn interactive(dir: &Path, cmd: &[String]) -> Result<Command> {
     let mut ssh = ssh_box(dir)?;
-    ssh.arg("-t")
-        .arg("agent@cbox")
-        .arg("--")
-        .arg(remote_cmd(cmd));
+    ssh.arg("-t").arg(SSH_DEST).arg("--").arg(remote_cmd(cmd));
     Ok(ssh)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn quoted(s: &str) -> String {
-        String::from_utf8(quote(s.as_bytes())).unwrap()
-    }
-
-    #[test]
-    fn quoting_survives_a_shell() {
-        assert_eq!(quoted("claude"), "'claude'");
-        assert_eq!(quoted("a b"), "'a b'");
-        assert_eq!(quoted("it's"), r"'it'\''s'");
-        assert_eq!(quoted("$(rm -rf /)"), "'$(rm -rf /)'");
-        assert_eq!(quoted(""), "''");
-
-        for case in ["claude", "a b", "it's", "$(id)", "x\ny", "`id`", "\\"] {
-            let out = Command::new("sh")
-                .arg("-c")
-                .arg(format!("printf %s {}", quoted(case)))
-                .output()
-                .unwrap();
-            assert_eq!(String::from_utf8_lossy(&out.stdout), case);
-        }
-    }
 
     #[test]
     fn remote_cmd_is_one_parsable_word_list() {

@@ -78,7 +78,7 @@ in
     # the feature that pulls it in, and not at all without it.
     buildFeatures = lib.optional persistingGlobal "cbox/persist-global";
     cargoBuildFlags = ["-p" "cbox"];
-    cargoTestFlags = ["-p" "cbox"] ++ lib.optionals persistingGlobal ["-p" "cbox-persist-global"];
+    cargoTestFlags = ["-p" "cbox" "-p" "cbox-protocol"] ++ lib.optionals persistingGlobal ["-p" "cbox-persist-global"];
 
     nativeBuildInputs = [makeWrapper];
     nativeCheckInputs = [bash]; # the quoting test round-trips through `sh`

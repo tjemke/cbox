@@ -1,5 +1,31 @@
 # Working on cbox
 
+## What the host and the box share
+
+Anything the host and the box both have to agree on (`cred/` entries, paths
+one side runs or reads in the other, stream formats) is defined once, in
+`cbox-protocol`, for the Rust on both sides to use. What crosses while a box
+runs (paths cbox runs over ssh, the readiness file) must keep working with
+an older box, since a running box keeps its image across a host upgrade: add
+rather than change, and give a changed meaning a new name. What crosses at
+boot (`cred/`) is read by an image from the same build as the host binary,
+so its format can change, both sides in one commit.
+
+## Configuring the binaries from Nix
+
+How a value from the Nix side reaches a Rust binary depends on what it is:
+
+- Values that vary per session (devshell mode, git mode, `--env`) reach the
+  guest at boot through fw_cfg (`cred/`), never through anything built.
+- Values fixed when the package or image is built go in at runtime, through
+  the wrapper (`wrapProgram --set` or `--add-flags`), or a JSON file in the
+  store for anything structured. The binary stays one derivation that builds
+  and tests the same whatever the options, and its code takes settings as
+  input, so tests can cover more than one.
+- Compile in only what should remove code: a Cargo feature, like
+  `persist-global`, which leaves `cbox-persist-global` unlinked without it.
+  Don't bake plain values in with `env!()` or a generated source file.
+
 ## Commits
 
 One logical change per commit, each of which builds and evaluates on its own.

@@ -10,6 +10,7 @@
   cfg = config.cbox;
 
   # QEMU fw_cfg entries written by cbox (see microvm.extraArgsScript below).
+  # Their names and contents are defined in crates/cbox-protocol.
   fwcfg = "/sys/firmware/qemu_fw_cfg/by_name/opt/cbox";
 
   # Every way in (`cbox`, `cbox attach`) runs this over ssh.
@@ -570,14 +571,11 @@ in {
       ];
 
       # Per-session hypervisor args: the vsock CID and one fw_cfg entry per
-      # file in cred/. Files, not strings, so nothing secret lands in argv.
+      # file in cred/, which cbox writes to runtime-args in the session
+      # directory (cred.rs). Files, not strings, so nothing secret lands in
+      # argv.
       extraArgsScript = "${pkgs.writeShellScript "cbox-runtime-args" ''
-        read -r vsock_cid < cid
-        args="-device vhost-vsock-pci,guest-cid=$vsock_cid"
-        for f in cred/*; do
-          args="$args -fw_cfg name=opt/cbox/''${f##*/},file=$f"
-        done
-        printf '%s\n' "$args"
+        exec ${pkgs.coreutils}/bin/cat runtime-args
       ''}";
 
       # We bind sshd to vsock ourselves; stop systemd-ssh-generator from

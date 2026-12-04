@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use cbox_persist_global::Given;
+use cbox_protocol::SSH_DEST;
 
 use crate::proc::interrupted;
 use crate::session::{self, Session};
@@ -28,7 +29,7 @@ pub fn take_back(sess: &mut Session, given: Given) {
     let Ok(store) = store() else { return };
     cbox_persist_global::take_back(&store, given, |path| {
         let mut cat = ssh::ssh_box(&sess.run).ok()?;
-        cat.args(["agent@cbox", "--", "cat", path]);
+        cat.args([SSH_DEST, "--", "cat", path]);
         cbox_persist_global::read_capped(cat, Duration::from_secs(10))
     });
 }

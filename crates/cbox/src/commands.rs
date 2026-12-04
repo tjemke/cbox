@@ -8,6 +8,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::{fs, io};
 
 use anyhow::{bail, Context, Result};
+use cbox_protocol::{SSH_DEST, VNC_PORT};
 
 use crate::proc::{exit_code, wait_foreground};
 use crate::session;
@@ -37,8 +38,8 @@ pub fn view(id: Option<String>) -> Result<ExitCode> {
             .arg(&ctl)
             .args(["-o", "ExitOnForwardFailure=yes"])
             .arg("-L")
-            .arg(format!("127.0.0.1:{port}:127.0.0.1:5900"))
-            .arg("agent@cbox")
+            .arg(format!("127.0.0.1:{port}:127.0.0.1:{VNC_PORT}"))
+            .arg(SSH_DEST)
             .status()
             .is_ok_and(|s| s.success());
         if up {

@@ -70,6 +70,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cbox-persist-global",
+ "cbox-protocol",
  "clap",
  "jiff",
  "libc",
@@ -81,8 +82,13 @@ name = "cbox-persist-global"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cbox-protocol",
  "serde_json",
 ]
+
+[[package]]
+name = "cbox-protocol"
+version = "0.1.0"
 
 [[package]]
 name = "clap"

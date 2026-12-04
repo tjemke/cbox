@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use anyhow::{bail, Context, Result};
+use cbox_protocol::{READY, SSH_DEST};
 use jiff::civil::Date;
 use jiff::Zoned;
 
@@ -32,7 +33,7 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
     ];
     pass_env.extend(a.env);
     for name in &pass_env {
-        if !cred::is_var_name(name) {
+        if !cbox_protocol::is_var_name(name) {
             bail!("not a variable name: {name}");
         }
     }
@@ -65,6 +66,8 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
     )?;
     #[cfg(feature = "persist-global")]
     let given = crate::persist_global::hand_over(&sess.run)?;
+
+    cred::write_runtime_args(&sess.run)?;
 
     start_helpers(&mut sess, &dir)?;
     let mut qemu = Command::new(runner.join("bin/microvm-run"));
@@ -319,7 +322,7 @@ fn wait_until_ready(run: &Path, qemu: &mut Child) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(180);
     loop {
         let ready = ssh::ssh_box(run)?
-            .args(["agent@cbox", "--", "test", "-e", "/run/cbox/ready"])
+            .args([SSH_DEST, "--", "test", "-e", READY])
             .stdin(Stdio::null()) // else it eats keystrokes meant for the shell to come
             .stdout(Stdio::null())
             .stderr(Stdio::null())

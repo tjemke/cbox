@@ -1,0 +1,197 @@
+//! What cbox on the host and the box have to agree on, defined once: the
+//! paths and names one side runs or reads in the other, and the entries a
+//! session hands the box at boot.
+//!
+//! Two kinds of contract, with different rules:
+//!
+//! - What crosses while a box runs (the paths cbox runs over ssh, the
+//!   readiness file) has to work between a newer host and an older box: a
+//!   running box keeps its image across a host upgrade. Add rather than
+//!   change; something whose meaning changes gets a new name.
+//! - What crosses at boot (`cred/`) is read by an image from the same build
+//!   as the host binary, since the runner cbox boots is pinned in its
+//!   wrapper. Its format can change freely, both sides in one commit.
+//!
+//! The guest's side is still shell in guest.nix, reading the same bytes.
+
+// ------------------------------------------------------------------ getting in
+
+/// Where cbox logs in: the guest's agent user. The host part is only matched
+/// against ssh's `HostKeyAlias`, which pins the session's host key.
+pub const SSH_DEST: &str = "agent@cbox";
+
+/// The agent's home in the box (guest.nix's `users.users.agent`).
+pub const GUEST_HOME: &str = "/home/agent";
+
+/// Every way into a box runs this over ssh: it applies the session's
+/// environment, cds to /work, and execs the command or a login shell.
+pub const GUEST_ENTER: &str = "/run/current-system/sw/bin/cbox-enter";
+
+/// Touched by the guest's `cbox-setup` once it has applied the session's
+/// settings. That unit fails closed, so this file being there means the
+/// settings took, not merely that the box booted.
+pub const READY: &str = "/run/cbox/ready";
+
+/// The guest's VNC server, on its loopback (guest.nix's `x0vncserver`).
+pub const VNC_PORT: u16 = 5900;
+
+// ----------------------------------------------------------------------- boot
+
+/// The host writes each entry as a file in the session's `cred/`, and
+/// QEMU hands each to the box as the fw_cfg entry `opt/cbox/<name>`. The
+/// guest reads it from `/sys/firmware/qemu_fw_cfg/by_name/opt/cbox/<name>/raw`
+/// (guest.nix's `fwcfg`). Files rather than arguments, so nothing secret
+/// lands in the host's argv.
+pub const FW_CFG_PREFIX: &str = "opt/cbox/";
+
+/// The names of the entries in `cred/` that are more than a setting. The
+/// settings themselves (`git`, `lan`, `devshell`, `shared`) are one word or
+/// digit each, written by cbox's cred.rs and read by guest.nix's cbox-setup.
+pub mod cred {
+    /// The box's ssh host key, private half. Opaque: ssh-keygen's format.
+    pub const HOSTKEY: &str = "hostkey";
+    /// The session's client key, public half, for the agent to log in with.
+    pub const AUTHORIZED_KEYS: &str = "authorized_keys";
+    /// Variables passed in from the host: [`env_file`](crate::env_file).
+    pub const ENV: &str = "env";
+    /// Settings kept from earlier boxes, keyed by the paths in
+    /// [`persist_global`](crate::persist_global). JSON; the host's
+    /// cbox-persist-global writes it.
+    pub const PERSIST_GLOBAL: &str = "persist-global";
+
+    /// Whether `name` can be an entry: it goes into QEMU's arguments
+    /// unquoted (see cbox's `runtime-args`), so no separators, no globbing,
+    /// and nothing QEMU's option parser splits on.
+    pub fn is_valid_name(name: &str) -> bool {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+    }
+}
+
+// ------------------------------------------------------------------- env
+
+/// The [`cred::ENV`] entry: a shell fragment the guest's `cbox-enter`
+/// sources, one `export NAME='value'` per variable. Values are quoted rather
+/// than validated: a token is opaque bytes and may hold anything. Names must
+/// pass [`is_var_name`], which is what keeps this to one assignment a line.
+pub fn env_file(vars: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut out = b"# cbox session environment\n".to_vec();
+    for (name, value) in vars {
+        assert!(is_var_name(name), "not a variable name: {name:?}");
+        out.extend_from_slice(format!("export {name}=").as_bytes());
+        out.extend_from_slice(&quote(value));
+        out.push(b'\n');
+    }
+    out
+}
+
+/// A shell variable name, as `--env` takes it: never `NAME=VALUE`.
+pub fn is_var_name(s: &str) -> bool {
+    let mut bytes = s.bytes();
+    bytes
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// POSIX single-quoting, for text a shell in the box parses: the
+/// [`env_file`], and the command line ssh hands the agent's login shell.
+/// Single quotes make every byte literal, so the only case to handle is the
+/// quote itself: close, emit an escaped one, reopen.
+pub fn quote(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len() + 2);
+    out.push(b'\'');
+    for &b in bytes {
+        if b == b'\'' {
+            out.extend_from_slice(br"'\''");
+        } else {
+            out.push(b);
+        }
+    }
+    out.push(b'\'');
+    out
+}
+
+// ------------------------------------------------------------- persist-global
+
+/// The settings files cbox's `persist-global` keeps keys from, by their path
+/// under [`GUEST_HOME`]. The host reads them out of the box when a session
+/// ends, and hands them back keyed by these paths in [`cred::PERSIST_GLOBAL`].
+pub mod persist_global {
+    /// Claude Code's user settings.
+    pub const SETTINGS: &str = ".claude/settings.json";
+    /// Claude Code's state, which holds some settings too.
+    pub const CLAUDE_JSON: &str = ".claude.json";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn entry_names_are_safe_unquoted() {
+        for name in [
+            cred::HOSTKEY,
+            cred::AUTHORIZED_KEYS,
+            cred::ENV,
+            cred::PERSIST_GLOBAL,
+        ] {
+            assert!(cred::is_valid_name(name), "{name}");
+        }
+        for name in ["git", "lan", "devshell", "shared"] {
+            assert!(cred::is_valid_name(name), "{name}");
+        }
+        for bad in ["", "a b", "a,b", "a=b", "*", "hostkey.pub", "A"] {
+            assert!(!cred::is_valid_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn variable_names_are_checked() {
+        for ok in ["PATH", "_x", "A1", "ANTHROPIC_API_KEY"] {
+            assert!(is_var_name(ok), "{ok}");
+        }
+        for bad in ["", "1A", "a-b", "a b", "FOO=bar", "a;id", "a\nb"] {
+            assert!(!is_var_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn env_file_quotes_values() {
+        let vars = [("ANTHROPIC_API_KEY", b"sk-tok'en with spaces".to_vec())];
+        assert_eq!(
+            String::from_utf8(env_file(&vars)).unwrap(),
+            "# cbox session environment\n\
+             export ANTHROPIC_API_KEY='sk-tok'\\''en with spaces'\n"
+        );
+        assert_eq!(
+            String::from_utf8(env_file(&[])).unwrap(),
+            "# cbox session environment\n"
+        );
+    }
+
+    fn quoted(s: &str) -> String {
+        String::from_utf8(quote(s.as_bytes())).unwrap()
+    }
+
+    #[test]
+    fn quoting_survives_a_shell() {
+        assert_eq!(quoted("claude"), "'claude'");
+        assert_eq!(quoted("a b"), "'a b'");
+        assert_eq!(quoted("it's"), r"'it'\''s'");
+        assert_eq!(quoted("$(rm -rf /)"), "'$(rm -rf /)'");
+        assert_eq!(quoted(""), "''");
+
+        for case in ["claude", "a b", "it's", "$(id)", "x\ny", "`id`", "\\"] {
+            let out = Command::new("sh")
+                .arg("-c")
+                .arg(format!("printf %s {}", quoted(case)))
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), case);
+        }
+    }
+}

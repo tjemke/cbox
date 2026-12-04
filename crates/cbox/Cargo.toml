@@ -11,6 +11,7 @@ clap = { version = "4", features = ["derive", "env"] }
 jiff = "0.2.38"
 libc = "0.2"
 signal-hook = "0.3"
+cbox-protocol = { path = "../cbox-protocol" }
 cbox-persist-global = { path = "../cbox-persist-global", optional = true }
 
 [features]

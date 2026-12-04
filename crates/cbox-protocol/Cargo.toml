@@ -1,0 +1,6 @@
+[package]
+name = "cbox-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What cbox on the host and the box have to agree on, defined once"
