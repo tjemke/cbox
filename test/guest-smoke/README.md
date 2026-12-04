@@ -1,0 +1,38 @@
+# Smoke test: what a box does for a session
+
+The box's side of a session (what `cbox-setup` applies at boot, what
+`cbox-enter` sets up before the command) is moving from shell in guest.nix
+into `cbox-guest`, one piece at a time. This checks, end to end on a real
+host, that a box still does what it did: each check boots one box with
+`cbox DIR -- CMD`, the command leaves what it found in the shared directory,
+and the host judges that and cbox's exit status. No token, no model.
+
+What it covers: boot and the command's exit status and arguments, `--env`,
+`--git ro|rw`, `--devshell=always|auto` on a project without a devshell, a
+second box on the same directory being told it shares it, and
+`persist.global` carrying a listed key to a later box and nothing unlisted.
+A change that moves another piece into Rust adds the checks for it.
+
+## Run it
+
+On the host. It builds cbox (and, the first time, its image) from a flake,
+with one `persist.global` key so those checks have something to carry; the
+image is the same as without it. Then it boots about ten boxes, a few
+seconds to a minute each once the image is built. Kept settings go to a
+scratch `XDG_STATE_HOME`, not yours.
+
+1. The commit before a change, to know the checks hold there:
+
+   ```sh
+   test/guest-smoke/smoke.sh "git+file://$PWD?rev=COMMIT"
+   ```
+
+2. This working tree (`git+file:` takes uncommitted edits to tracked files
+   along, not untracked ones):
+
+   ```sh
+   test/guest-smoke/smoke.sh
+   ```
+
+Both should end in `smoke: all passed`. A failure names the check, and
+cbox's output for every box is in the log the run prints at the start.
