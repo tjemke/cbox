@@ -116,6 +116,22 @@ fi
 box --devshell=auto "$dir" -- sh -c 'echo ran > /work/devshell.out'
 expect "--devshell=auto starts a plain shell without one" "$(found devshell.out)" ran
 
+# --- what setup leaves in /run/cbox, for sshd and cbox-enter ------------------------
+
+box --devshell=auto "$dir" -- sh -c '
+  cd /run/cbox
+  stat -c "%n %a %U" . ssh_host_ed25519_key authorized_keys env devshell devshell-mode \
+    > /work/run.out 2>&1
+  cat devshell-mode > /work/mode.out
+'
+expect "/run/cbox has what it had, as it had it" "$(found run.out)" ". 755 root
+ssh_host_ed25519_key 600 root
+authorized_keys 644 root
+env 400 agent
+devshell 700 agent
+devshell-mode 644 root"
+expect "cbox-enter is told the devshell mode" "$(found mode.out)" auto
+
 # --- two boxes on one directory ----------------------------------------------------
 
 rm -f "$dir/a-up" "$dir/a-stop"

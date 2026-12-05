@@ -218,8 +218,8 @@ refused at build time. That is also why it is a host option and the other a
 guest one: the filter has to run where the agent can't reach it. It is the
 only part with Rust behind it: listing any key builds cbox with its
 `persist-global` feature, which links the `cbox-persist-global` crate
-(`crates/cbox-persist-global`) and serde_json. Without it, the binary has
-neither. With `mkCbox`, pass
+(`crates/cbox-persist-global`). Without it, the binary doesn't have that
+code. With `mkCbox`, pass
 `persist.global = {settings = [...]; claudeJson = [...];}`.
 
 ## What the agent can reach

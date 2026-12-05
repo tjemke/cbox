@@ -92,8 +92,7 @@ in {
           across, and keys whose string is a command (`apiKeyHelper`) are
           refused. Listing any key here or in `claudeJson` builds cbox with
           its `persist-global` feature, which links the cbox-persist-global
-          crate (about 250 lines) and serde_json; without it, neither is
-          built.
+          crate (about 250 lines); without it, that code isn't built.
         '';
       };
       claudeJson = lib.mkOption {

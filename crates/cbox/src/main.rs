@@ -27,11 +27,11 @@ mod ssh;
 mod sys;
 
 use std::ffi::OsString;
-use std::fmt;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use cbox_protocol::{Devshell, GitMode};
+use clap::{Args, Parser, Subcommand};
 
 const SUBCOMMANDS: &[&str] = &["run", "attach", "view", "ls", "stop", "gc", "help"];
 
@@ -152,40 +152,6 @@ struct RunArgs {
     /// Command to run in the box (default: a login shell)
     #[arg(last = true, value_name = "CMD")]
     cmd: Vec<String>,
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
-enum GitMode {
-    Ro,
-    Rw,
-}
-
-impl fmt::Display for GitMode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            GitMode::Ro => "ro",
-            GitMode::Rw => "rw",
-        })
-    }
-}
-
-/// `--devshell`: whether sessions start in the project's devshell. The guest
-/// gets it as this word (see guest.nix's cbox-setup and cbox-enter).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
-enum Devshell {
-    Never,
-    Auto,
-    Always,
-}
-
-impl fmt::Display for Devshell {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Devshell::Never => "never",
-            Devshell::Auto => "auto",
-            Devshell::Always => "always",
-        })
-    }
 }
 
 /// `run` is the default subcommand, so `cbox ~/src/thing` works. Only the

@@ -23,7 +23,7 @@ rustPlatform.buildRustPackage {
   };
   cargoLock.lockFile = ./Cargo.lock;
   cargoBuildFlags = ["-p" "cbox-guest"];
-  cargoTestFlags = ["-p" "cbox-guest" "-p" "cbox-protocol" "--features" "cbox-protocol/persist-global"];
+  cargoTestFlags = ["-p" "cbox-guest" "-p" "cbox-protocol"];
 
   meta = {
     description = "cbox's side in the box";

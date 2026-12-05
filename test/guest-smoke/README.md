@@ -7,7 +7,8 @@ host, that a box still does what it did: each check boots one box with
 `cbox DIR -- CMD`, the command leaves what it found in the shared directory,
 and the host judges that and cbox's exit status. No token, no model.
 
-What it covers: boot and the command's exit status and arguments, `--env`,
+What it covers: boot and the command's exit status and arguments, what
+`/run/cbox` holds for sshd and `cbox-enter` and with which modes, `--env`,
 `--git ro|rw`, `--devshell=always|auto` on a project without a devshell, a
 second box on the same directory being told it shares it, and
 `persist.global` carrying a listed key to a later box and nothing unlisted,
@@ -15,7 +16,9 @@ in a settings file only the agent can read, `cbox.persist.project` keeping
 Claude Code's sessions and bash history in the project, and `cbox.rust`'s
 target dir: named for the rustc as before, on the box's own disk when
 another box shares the directory, and cleaned up after 40 days unused.
-A change that moves another piece into Rust adds the checks for it.
+A change that moves another piece into Rust adds the checks for it. Not
+covered: `--lan`, since the agent can't read the egress filter, and probing
+private addresses from a box depends on the host's network.
 
 ## Run it
 

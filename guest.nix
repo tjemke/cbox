@@ -9,10 +9,6 @@
 }: let
   cfg = config.cbox;
 
-  # QEMU fw_cfg entries written by cbox (see microvm.extraArgsScript below).
-  # Their names and contents are defined in crates/cbox-protocol.
-  fwcfg = "/sys/firmware/qemu_fw_cfg/by_name/opt/cbox";
-
   # Every way in (`cbox`, `cbox attach`) runs this over ssh.
   #
   # With cbox.memoryGuard, the session runs in a scope of its own under the
@@ -762,83 +758,17 @@ in {
         wantedBy = ["multi-user.target"];
         after = ["nftables.service"];
         unitConfig.RequiresMountsFor = ["/work"];
-        path = with pkgs; [coreutils kmod nftables util-linux];
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
         };
-        script = ''
-          set -euo pipefail
-          modprobe qemu_fw_cfg || true
-          cred() { cat "${fwcfg}/$1/raw"; }
-          has() { [ -e "${fwcfg}/$1/raw" ]; }
-
-          umask 077
-          install -d -m 0755 /run/cbox
-          cred hostkey > /run/cbox/ssh_host_ed25519_key
-          cred authorized_keys > /run/cbox/authorized_keys
-          chmod 0644 /run/cbox/authorized_keys
-          if has env; then
-            cred env > /run/cbox/env
-            chown agent:users /run/cbox/env
-            chmod 0400 /run/cbox/env
-          fi
-
-          if has lan && [ "$(cred lan)" = 1 ]; then
-            nft delete table inet cbox-egress
-          fi
-
-          # cbox --devshell. The directory being there is what asks cbox-enter
-          # for the devshell, and it's the agent's, which cbox-devshell runs
-          # as. The mode beside it is root's, like the rest of /run/cbox.
-          if has devshell; then
-            case $(cred devshell) in
-              auto | always)
-                install -d -o agent -g users -m 0700 /run/cbox/devshell
-                cred devshell > /run/cbox/devshell-mode
-                chmod 0644 /run/cbox/devshell-mode
-                ;;
-            esac
-          fi
-
-          # Another box had /work, or a directory in or around it, open when
-          # this one started. Locks don't reach across boxes, so what keeps
-          # state in /work behind one can look here and go elsewhere.
-          if has shared && [ "$(cred shared)" = 1 ]; then
-            touch /run/cbox/shared
-          fi
-
-          # Host git executes hooks and config from .git (core.fsmonitor on
-          # every `git status`). Read-only mode makes .git a read-only mount
-          # point: not writable, not renamable, not replaceable.
-          mode=ro
-          if has git; then mode=$(cred git); fi
-          g=/work/.git
-          if [ "$mode" = ro ] && { [ -d "$g" ] || [ -f "$g" ]; }; then
-            mount --bind "$g" "$g"
-            mount -o remount,bind,ro "$g"
-          fi
-
-          # Conveniences, not protections, so these fail open: a box that
-          # can't restore its state still starts.
-          if has persist-global; then
-            # Settings kept from earlier boxes (programs.cbox.persist.global),
-            # as the agent: its home is its own, symlinks and all.
-            cred persist-global | runuser -u agent -- ${cbox-guest} persist-global \
-              || echo "cbox-setup: could not restore settings from earlier boxes" >&2
-          fi
-          ${lib.optionalString persistingProject ''
-            # As the agent, never as root: everything under /work is the
-            # agent's to plant symlinks in, and root following one would
-            # write wherever it pointed.
-            runuser -u agent -- ${cbox-guest} persist-project \
-              --dir ${lib.escapeShellArg persistProjectDir} \
-              ${lib.optionalString cfg.persist.project.sessions "--sessions"} \
-              || echo "cbox-setup: could not set up ${persistProjectDir}" >&2
-          ''}
-
-          touch /run/cbox/ready
-        '';
+        # The tools it runs: modprobe, nft, mount and runuser.
+        path = with pkgs; [kmod nftables util-linux];
+        script = lib.concatStringsSep " " (
+          ["exec" cbox-guest "setup"]
+          ++ lib.optionals persistingProject ["--persist-project" (lib.escapeShellArg persistProjectDir)]
+          ++ lib.optional cfg.persist.project.sessions "--sessions"
+        );
       };
     };
 

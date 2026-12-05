@@ -6,9 +6,10 @@ license.workspace = true
 description = "What cbox on the host and the box have to agree on, defined once"
 
 [dependencies]
-serde_json = { workspace = true, optional = true }
+clap = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
 
 [features]
-# The persist-global hand-over's format. A plain cbox doesn't build that
-# feature, and links no JSON parser.
-persist-global = ["dep:serde_json"]
+# The host's command line takes some of these types as values.
+clap = ["dep:clap"]

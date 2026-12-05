@@ -6,6 +6,7 @@
 mod cargo_target;
 mod persist_global;
 mod persist_project;
+mod setup;
 
 use std::fs;
 use std::io;
@@ -23,6 +24,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Apply the session's settings at boot, as root, then mark the box ready
+    Setup {
+        /// cbox.persist.project's directory, when anything is kept there
+        #[arg(long, value_name = "DIR")]
+        persist_project: Option<PathBuf>,
+        /// cbox.persist.project.sessions
+        #[arg(long, requires = "persist_project")]
+        sessions: bool,
+    },
+
     /// Merge settings kept from earlier boxes into the agent's (the
     /// hand-over on stdin)
     PersistGlobal,
@@ -54,6 +65,13 @@ enum Cmd {
 
 fn main() -> ExitCode {
     let result = match Cli::parse().cmd {
+        Cmd::Setup {
+            persist_project,
+            sessions,
+        } => setup::run(&setup::Options {
+            persist_project,
+            sessions,
+        }),
         Cmd::PersistGlobal => persist_global::run(),
         Cmd::PersistProject { dir, sessions } => persist_project::run(&dir, sessions),
         Cmd::CargoTarget {

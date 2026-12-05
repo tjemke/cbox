@@ -12,7 +12,12 @@
 //!   as the host binary, since the runner cbox boots is pinned in its
 //!   wrapper. Its format can change freely, both sides in one commit.
 //!
-//! The guest's side is still shell in guest.nix, reading the same bytes.
+//! The guest's side is cbox-guest, apart from what guest.nix still does in
+//! shell; where that reads something defined here, the item says so.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
 
 // ------------------------------------------------------------------ getting in
 
@@ -27,7 +32,7 @@ pub const GUEST_HOME: &str = "/home/agent";
 /// environment, cds to /work, and execs the command or a login shell.
 pub const GUEST_ENTER: &str = "/run/current-system/sw/bin/cbox-enter";
 
-/// Touched by the guest's `cbox-setup` once it has applied the session's
+/// Touched by `cbox-guest setup` once it has applied the session's
 /// settings. That unit fails closed, so this file being there means the
 /// settings took, not merely that the box booted.
 pub const READY: &str = "/run/cbox/ready";
@@ -39,19 +44,18 @@ pub const VNC_PORT: u16 = 5900;
 
 /// The host writes each entry as a file in the session's `cred/`, and
 /// QEMU hands each to the box as the fw_cfg entry `opt/cbox/<name>`. The
-/// guest reads it from `/sys/firmware/qemu_fw_cfg/by_name/opt/cbox/<name>/raw`
-/// (guest.nix's `fwcfg`). Files rather than arguments, so nothing secret
-/// lands in the host's argv.
+/// guest reads it from `/sys/firmware/qemu_fw_cfg/by_name/opt/cbox/<name>/raw`.
+/// Files rather than arguments, so nothing secret lands in the host's argv.
 pub const FW_CFG_PREFIX: &str = "opt/cbox/";
 
-/// The names of the entries in `cred/` that are more than a setting. The
-/// settings themselves (`git`, `lan`, `devshell`, `shared`) are one word or
-/// digit each, written by cbox's cred.rs and read by guest.nix's cbox-setup.
+/// The names of the entries in `cred/`.
 pub mod cred {
     /// The box's ssh host key, private half. Opaque: ssh-keygen's format.
     pub const HOSTKEY: &str = "hostkey";
     /// The session's client key, public half, for the agent to log in with.
     pub const AUTHORIZED_KEYS: &str = "authorized_keys";
+    /// The session's [`Settings`](crate::Settings).
+    pub const SETTINGS: &str = "settings";
     /// Variables passed in from the host: [`env_file`](crate::env_file).
     pub const ENV: &str = "env";
     /// Settings kept from earlier boxes, keyed by the paths in
@@ -67,6 +71,73 @@ pub mod cred {
             && name
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+    }
+}
+
+/// What the host asks of the box for one session, in the [`cred::SETTINGS`]
+/// entry as JSON. A field the entry leaves out is its default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub git: GitMode,
+    /// Allow private and LAN destinations.
+    pub lan: bool,
+    pub devshell: Devshell,
+    /// Another box had the project, or a directory in or around it, open
+    /// when this one started.
+    pub shared: bool,
+}
+
+impl Settings {
+    pub fn encode(&self) -> Vec<u8> {
+        serde_json::to_vec(self).expect("settings serialize")
+    }
+
+    pub fn decode(raw: &[u8]) -> serde_json::Result<Settings> {
+        serde_json::from_slice(raw)
+    }
+}
+
+/// How the box may treat /work/.git.
+// No doc comments on the variants: clap would show them in `--help`.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+#[serde(rename_all = "lowercase")]
+pub enum GitMode {
+    // A read-only bind mount: the box can't change what the host's git runs.
+    #[default]
+    Ro,
+    Rw,
+}
+
+/// Whether sessions start in the project's devshell.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+#[serde(rename_all = "lowercase")]
+pub enum Devshell {
+    #[default]
+    Never,
+    Auto,
+    Always,
+}
+
+impl fmt::Display for GitMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            GitMode::Ro => "ro",
+            GitMode::Rw => "rw",
+        })
+    }
+}
+
+/// The word guest.nix's cbox-enter reads from /run/cbox/devshell-mode.
+impl fmt::Display for Devshell {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Devshell::Never => "never",
+            Devshell::Auto => "auto",
+            Devshell::Always => "always",
+        })
     }
 }
 
@@ -128,10 +199,8 @@ pub mod persist_global {
     /// names.
     pub const FILES: [&str; 2] = [SETTINGS, CLAUDE_JSON];
 
-    #[cfg(feature = "persist-global")]
     pub use handover::{decode, encode, Handover};
 
-    #[cfg(feature = "persist-global")]
     mod handover {
         use std::collections::BTreeMap;
 
@@ -164,12 +233,10 @@ mod tests {
         for name in [
             cred::HOSTKEY,
             cred::AUTHORIZED_KEYS,
+            cred::SETTINGS,
             cred::ENV,
             cred::PERSIST_GLOBAL,
         ] {
-            assert!(cred::is_valid_name(name), "{name}");
-        }
-        for name in ["git", "lan", "devshell", "shared"] {
             assert!(cred::is_valid_name(name), "{name}");
         }
         for bad in ["", "a b", "a,b", "a=b", "*", "hostkey.pub", "A"] {
@@ -177,7 +244,32 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "persist-global")]
+    #[test]
+    fn settings_are_json_with_defaults() {
+        let s = Settings {
+            git: GitMode::Rw,
+            lan: true,
+            devshell: Devshell::Always,
+            shared: true,
+        };
+        assert_eq!(
+            String::from_utf8(s.encode()).unwrap(),
+            r#"{"git":"rw","lan":true,"devshell":"always","shared":true}"#
+        );
+        assert_eq!(Settings::decode(&s.encode()).unwrap(), s);
+        // Left out: the default. Unknown: ignored.
+        assert_eq!(
+            Settings::decode(br#"{"lan": true, "later": 1}"#).unwrap(),
+            Settings {
+                lan: true,
+                ..Settings::default()
+            }
+        );
+        assert_eq!(Settings::default().git, GitMode::Ro);
+        assert_eq!(Settings::default().devshell, Devshell::Never);
+        assert!(Settings::decode(br#"{"git": "sideways"}"#).is_err());
+    }
+
     #[test]
     fn handover_round_trips_and_wants_objects() {
         let mut h = persist_global::Handover::new();

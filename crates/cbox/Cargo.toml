@@ -11,11 +11,11 @@ clap = { workspace = true, features = ["env"] }
 jiff = "0.2.38"
 libc.workspace = true
 signal-hook = "0.3"
-cbox-protocol = { path = "../cbox-protocol" }
+cbox-protocol = { path = "../cbox-protocol", features = ["clap"] }
 cbox-persist-global = { path = "../cbox-persist-global", optional = true }
 
 [features]
 # Carry chosen Claude Code settings from one box to the next (crates/cbox-persist-global).
 # Off by default; the Nix package turns it on when programs.cbox.persist.global lists
-# any keys, so a plain cbox has neither that crate nor a JSON parser in it.
+# any keys, so a plain cbox doesn't have the code that reads settings out of a box.
 persist-global = ["dep:cbox-persist-global"]

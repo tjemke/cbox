@@ -14,14 +14,14 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use anyhow::{bail, Context, Result};
-use cbox_protocol::{READY, SSH_DEST};
+use cbox_protocol::{GitMode, READY, SSH_DEST};
 use jiff::civil::Date;
 use jiff::Zoned;
 
 use crate::proc::{exit_code, interrupted, spawn_logged, wait_foreground};
 use crate::session::{self, Session};
 use crate::sys::{accessible, opt, readable, uid_gid, whoami};
-use crate::{cred, size, ssh, GitMode, RunArgs};
+use crate::{cred, size, ssh, RunArgs};
 
 pub fn run(a: RunArgs) -> Result<ExitCode> {
     let runner = session::runner()?;
