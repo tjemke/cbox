@@ -9,7 +9,9 @@ and the host judges that and cbox's exit status. No token, no model.
 
 What it covers: boot and the command's exit status and arguments, what
 `/run/cbox` holds for sshd and `cbox-enter` and with which modes, `--env`,
-`--git ro|rw`, `--devshell=always|auto` on a project without a devshell, a
+`--git ro|rw`, `--devshell=always|auto` on a project without a devshell
+and `always|auto|never` on one with a devshell that builds and one that
+doesn't, cbox.memoryGuard's cap and scope, a
 second box on the same directory being told it shares it, and
 `persist.global` carrying a listed key to a later box and nothing unlisted,
 in a settings file only the agent can read, `cbox.persist.project` keeping

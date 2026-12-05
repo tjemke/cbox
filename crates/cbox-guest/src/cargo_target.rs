@@ -1,6 +1,6 @@
-//! `cbox-guest cargo-target`: the target dir cargo builds in for this
-//! session (cbox.rust.targetDir), which cbox-enter exports as
-//! CARGO_TARGET_DIR, and the cleanup of ones no session uses any more.
+//! The target dir cargo builds in for this session (cbox.rust.targetDir),
+//! which `cbox-guest enter` exports as CARGO_TARGET_DIR, and the cleanup of
+//! ones no session uses any more.
 //!
 //! One directory per rustc, the session's, which is the devshell's when it
 //! has one. cargo names what each rustc builds apart from what any other
@@ -33,10 +33,12 @@ const USED: &str = ".cbox-used";
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
-pub fn run(root: &Path, retention_days: Option<u64>) -> Result<()> {
+/// The directory for the rustc on PATH, set up for this session; none when
+/// there is no rustc to build with.
+pub fn target_dir(root: &Path, retention_days: Option<u64>) -> Result<Option<PathBuf>> {
     // No rustc, or a rustup proxy with no toolchain: nothing to build with.
     let Some(info) = rustc_info() else {
-        return Ok(());
+        return Ok(None);
     };
     let key = key(&info);
     let dir = if Path::new(SHARED).exists() {
@@ -60,8 +62,7 @@ pub fn run(root: &Path, retention_days: Option<u64>) -> Result<()> {
         }
         dir
     };
-    println!("{}", dir.display());
-    Ok(())
+    Ok(Some(dir))
 }
 
 /// `rustc -vV` as the shell's `$(...)` had it, with the newline printf put

@@ -5,8 +5,8 @@
 //! end, restoring kept state, fail open.
 //!
 //! What it leaves in /run/cbox is read by sshd (the host key and
-//! authorized_keys), by cbox-enter (env, devshell, devshell-mode) and by
-//! `cbox-guest cargo-target` (shared).
+//! authorized_keys) and by `cbox-guest enter` (env, devshell, devshell-mode,
+//! shared).
 
 use std::ffi::CString;
 use std::fs::{self, OpenOptions};
@@ -77,8 +77,8 @@ pub fn run(opts: &Options) -> Result<()> {
     }
 
     // cbox --devshell. The directory being there is what asks cbox-enter for
-    // the devshell, and it's the agent's, which cbox-devshell runs as. The
-    // mode beside it is root's, like the rest of /run/cbox.
+    // the devshell, and it's the agent's, as whom cbox-enter builds it there.
+    // The mode beside it is root's, like the rest of /run/cbox.
     if matches!(settings.devshell, Devshell::Auto | Devshell::Always) {
         let dir = run.join("devshell");
         fs::DirBuilder::new()

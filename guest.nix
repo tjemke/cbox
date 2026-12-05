@@ -9,158 +9,29 @@
 }: let
   cfg = config.cbox;
 
-  # Every way in (`cbox`, `cbox attach`) runs this over ssh.
-  #
-  # With cbox.memoryGuard, the session runs in a scope of its own under the
-  # agent's systemd user manager rather than in the ssh login's session scope,
-  # which root owns. Two things follow from where it lands:
-  #
-  # - Its parent, app.slice, belongs to the agent, so Claude Code can create
-  #   its tool memory cgroup (claude-code-bash) next to the scope and move
-  #   Bash tool commands into it. Without a writable parent it silently runs
-  #   them uncapped. CLAUDE_CODE_TOOL_MEMORY_LIMIT is what switches that on.
-  # - OOMPolicy=continue: systemd's default for a scope is `stop`, which ends
-  #   every process in it, the harness included, as soon as the kernel
-  #   OOM-kills any one of them.
-  #
-  # Fails open: if the user manager can't take the scope, the session starts
-  # as it always did, with a warning.
-  #
-  # With `cbox --devshell=auto` or `always` the session starts in /work's
-  # devshell, as cbox-devshell below leaves it. `auto` fails open: a project
-  # with no devshell, or one that doesn't build, gets a plain shell (to fix
-  # it from, in the second case). `always` fails closed: no devshell, no
-  # session. Programs are named by path from there on, since the devshell's
-  # PATH comes first.
-  cbox-enter = pkgs.writeShellScriptBin "cbox-enter" ''
-    set -eu
-    if [ -r /run/cbox/env ]; then
-      . /run/cbox/env
-    fi
-    cd /work
-    if [ -d /run/cbox/devshell ]; then
-      devshell=$(cat /run/cbox/devshell-mode)
-      if ${cbox-devshell} /run/cbox/devshell /work; then
-        if [ -e /run/cbox/devshell/env.sh ]; then
-          # The project's script, shellHook and all, so not under -eu. It sets
-          # SHELL to stdenv's bash, which has no readline; the session's shell
-          # stays the login one.
-          cbox_shell=''${SHELL-}
-          set +eu
-          . /run/cbox/devshell/env.sh
-          set -eu
-          if [ -n "$cbox_shell" ]; then export SHELL=$cbox_shell; else unset SHELL; fi
-        elif [ "$devshell" = always ]; then
-          echo "cbox-enter: /work has no devShells.${pkgs.stdenv.hostPlatform.system}.default or shell.nix," >&2
-          echo "            and --devshell=always needs one" >&2
-          exit 1
-        fi
-      elif [ "$devshell" = always ]; then
-        echo "cbox-enter: could not set up the devshell, and --devshell=always needs it;" >&2
-        echo "            start with --devshell=auto for a shell to fix it from" >&2
-        exit 1
-      else
-        echo "cbox-enter: could not set up the devshell; starting without it" >&2
-      fi
-    fi
-    ${cfg.enterCommands}
-    wrap=()
-    ${lib.optionalString cfg.memoryGuard.enable ''
-      # Claude Code's own default for this cap, total - max(2 GiB, 15%),
-      # which it only applies when a flag on its servers says so; setting the
-      # variable turns the cap on regardless. Worked out here rather than in
-      # the image because `cbox --mem` sizes each box when it starts. A value
-      # passed in with `cbox --env CLAUDE_CODE_TOOL_MEMORY_LIMIT` wins; "none"
-      # turns the cap off.
-      if [ -z "''${CLAUDE_CODE_TOOL_MEMORY_LIMIT:-}" ]; then
-        total=$(( $(${pkgs.gawk}/bin/awk '/^MemTotal:/ { print $2 }' /proc/meminfo) * 1024 ))
-        reserve=$(( total * 15 / 100 ))
-        [ "$reserve" -ge $(( 2 << 30 )) ] || reserve=$(( 2 << 30 ))
-        # Below 1 GiB a cap kills more than it saves; leave it off.
-        if [ $(( total - reserve )) -ge $(( 1 << 30 )) ]; then
-          export CLAUDE_CODE_TOOL_MEMORY_LIMIT=$(( total - reserve ))
-        fi
-      fi
-      # --expand-environment=no: systemd-run otherwise expands $VAR in the
-      # command's arguments the way a unit file would, so a `$HOME` meant for
-      # the shell would arrive already expanded.
-      scope=(${config.systemd.package}/bin/systemd-run --user --scope --quiet --collect
-        --expand-environment=no --description="cbox session"
-        -p OOMPolicy=continue -p MemoryAccounting=yes --)
-      if "''${scope[@]}" true 2> /dev/null; then
-        wrap=("''${scope[@]}")
-      else
-        echo "cbox-enter: no scope from the systemd user manager; starting without" >&2
-        echo "            one, so a command that runs out of memory can take the" >&2
-        echo "            session down with it" >&2
-      fi
-    ''}
-    bash=${lib.getExe pkgs.bashInteractive}
-    if [ "$#" -eq 0 ]; then
-      exec "''${wrap[@]}" "$bash" -l
-    fi
-    exec "''${wrap[@]}" "$bash" -lc 'exec "$@"' cbox-enter "$@"
-  '';
-
-  # `cbox --devshell`: the project's devshell, as `nix print-dev-env` writes
-  # it, worked out by the first session into the box for every session after
-  # it. Every box starts with an empty store, so each box builds it again.
-  # Runs as the agent: it evaluates and builds what /work says, which the
-  # agent can write anyway, and nothing of it runs on the host.
-  #
-  # $1 is the directory cbox-setup made for it, $2 the project. Leaves
-  # env.sh there when the project has a devshell and `none` when it has none.
-  # On failure it leaves neither, so the next session tries again.
-  cbox-devshell = let
+  # Every way in (`cbox`, `cbox attach`) runs cbox-enter over ssh, by that
+  # path (cbox-protocol's GUEST_ENTER): `cbox-guest enter` with what the
+  # image was built with. It sets up the session's environment (cbox's
+  # variables, the devshell, cbox.rust's target dir, cbox.memoryGuard's cap
+  # and scope) and execs the command in a login shell; see
+  # crates/cbox-guest/src/enter.rs.
+  enterConfig = pkgs.writeText "cbox-enter.json" (builtins.toJSON {
+    bash = lib.getExe pkgs.bashInteractive;
     nix = "${config.nix.package}/bin/nix";
-    flock = "${pkgs.util-linux}/bin/flock";
     system = pkgs.stdenv.hostPlatform.system;
-  in
-    pkgs.writeShellScript "cbox-devshell" ''
-      set -eu
-      d=$1 dir=$2
-
-      # One session works it out; one that starts meanwhile waits for it.
-      exec 9> "$d/lock"
-      if ! ${flock} -n 9; then
-        echo "cbox: waiting for another session to set up the devshell" >&2
-        ${flock} 9
-      fi
-      if [ -e "$d/env.sh" ] || [ -e "$d/none" ]; then
-        exit 0
-      fi
-
-      # What `nix develop` would take, without its fallback to the default
-      # package: entering that can mean building the whole project first.
-      # The flake is spelled out because builtins.getFlake reads a bare path
-      # as path:, which copies untracked files too, where the CLI takes a git
-      # checkout as git+file. stdin is /dev/null so Nix asks nothing, such as
-      # whether to take a flake's nixConfig; the agent isn't a trusted user,
-      # so the daemon would ignore it anyway.
-      args=()
-      if [ -e "$dir/flake.nix" ]; then
-        if [ -e "$dir/.git" ]; then flake=git+file://$dir; else flake=path:$dir; fi
-        has=$(CBOX_FLAKE=$flake ${nix} eval --impure --raw --expr '
-          let s = (builtins.getFlake (builtins.getEnv "CBOX_FLAKE")).devShells or {};
-          in if s ? "${system}" && s."${system}" ? default then "1" else "0"
-        ' < /dev/null)
-        if [ "$has" = 1 ]; then
-          args=(--no-write-lock-file "$flake#devShells.${system}.default")
-        fi
-      fi
-      if [ "''${#args[@]}" -eq 0 ] && [ -e "$dir/shell.nix" ]; then
-        args=(--file "$dir/shell.nix")
-      fi
-      if [ "''${#args[@]}" -eq 0 ]; then
-        touch "$d/none" # cbox-enter says so if the mode asks for one
-        exit 0
-      fi
-
-      echo "cbox: entering the devshell of $dir" >&2
-      # --profile is a GC root: a nix-collect-garbage in the box can't take
-      # the devshell away from the sessions using it.
-      ${nix} print-dev-env --profile "$d/profile" "''${args[@]}" < /dev/null > "$d/env.sh.new"
-      mv "$d/env.sh.new" "$d/env.sh"
+    memoryGuard =
+      if cfg.memoryGuard.enable
+      then {systemdRun = "${config.systemd.package}/bin/systemd-run";}
+      else null;
+    cargoTarget = lib.mapNullable (t: {inherit (t) root retentionDays;}) cfg.enter.cargoTarget;
+  });
+  cbox-enter =
+    pkgs.runCommand "cbox-enter" {
+      nativeBuildInputs = [pkgs.makeBinaryWrapper];
+      meta.mainProgram = "cbox-enter";
+    } ''
+      makeBinaryWrapper ${cbox-guest} $out/bin/cbox-enter \
+        --add-flag enter --add-flag --config --add-flag ${enterConfig} --add-flag --
     '';
 
   # ~/.claude/CLAUDE.md: what's always true of a box, then what depends on
@@ -276,15 +147,18 @@ in {
       internal = true;
       description = "cbox's side in the box, for the modules in `imports` to call.";
     };
-    enterCommands = lib.mkOption {
-      type = lib.types.lines;
-      default = "";
+    enter.cargoTarget = lib.mkOption {
+      type = lib.types.nullOr (lib.types.submodule {
+        options = {
+          root = lib.mkOption {type = lib.types.str;};
+          retentionDays = lib.mkOption {type = lib.types.nullOr lib.types.ints.positive;};
+        };
+      });
+      default = null;
       internal = true;
       description = ''
-        Shell run by cbox-enter, as the agent, at the start of every session
-        once the devshell (if any) is entered, from the modules in `imports`.
-        It runs under `set -eu` and must fail open: a session should start
-        whatever goes wrong here.
+        Where cbox-enter puts a target dir for the session's rustc, and how
+        long one no session uses is kept; set by cbox.rust (rust.nix).
       '';
     };
     extraNotes = lib.mkOption {

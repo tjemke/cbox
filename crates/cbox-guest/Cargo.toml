@@ -10,5 +10,6 @@ anyhow.workspace = true
 cbox-protocol = { path = "../cbox-protocol" }
 clap.workspace = true
 libc.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"

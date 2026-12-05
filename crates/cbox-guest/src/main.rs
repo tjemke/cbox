@@ -1,13 +1,18 @@
 //! cbox's side in the box. guest.nix runs each subcommand where it used to
 //! run a shell script: it declares when and as whom, this does the work.
+//! `enter` is what a session starts with; `setup` is what the box does once
+//! at boot, before anyone logs in.
 //! What it shares with cbox on the host (names, paths, formats) is
 //! cbox-protocol's.
 
 mod cargo_target;
+mod devshell;
+mod enter;
 mod persist_global;
 mod persist_project;
 mod setup;
 
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -24,6 +29,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Start a session: what cbox-enter runs, with the image's config
+    Enter {
+        /// What the image was built with (guest.nix writes it)
+        #[arg(long)]
+        config: PathBuf,
+        /// The command to run in a login shell (default: a login shell)
+        #[arg(last = true, value_name = "CMD")]
+        cmd: Vec<OsString>,
+    },
+
     /// Apply the session's settings at boot, as root, then mark the box ready
     Setup {
         /// cbox.persist.project's directory, when anything is kept there
@@ -48,23 +63,21 @@ enum Cmd {
         sessions: bool,
     },
 
-    /// Print the cargo target dir for the rustc on PATH, set up for this
-    /// session; nothing when there is no rustc
-    CargoTarget {
-        /// Where the directories for each rustc go
-        root: PathBuf,
-        /// Delete the ones no session has started with for this many days
-        #[arg(long, value_name = "DAYS")]
-        retention_days: Option<u64>,
-    },
-
-    /// Delete what cargo-target set aside (run by it, in the background)
+    /// Delete the target dirs enter set aside (run by it, in the background)
     #[command(hide = true)]
     RemoveTrash { root: PathBuf },
+
+    /// Report the environment and directory, for enter's devshell
+    #[command(hide = true)]
+    PrintEnv,
 }
 
 fn main() -> ExitCode {
     let result = match Cli::parse().cmd {
+        Cmd::Enter { config, cmd } => match enter::run(&config, &cmd) {
+            Ok(code) => return code,
+            Err(e) => Err(e),
+        },
         Cmd::Setup {
             persist_project,
             sessions,
@@ -74,14 +87,11 @@ fn main() -> ExitCode {
         }),
         Cmd::PersistGlobal => persist_global::run(),
         Cmd::PersistProject { dir, sessions } => persist_project::run(&dir, sessions),
-        Cmd::CargoTarget {
-            root,
-            retention_days,
-        } => cargo_target::run(&root, retention_days),
         Cmd::RemoveTrash { root } => {
             cargo_target::remove_trash(&root);
             Ok(())
         }
+        Cmd::PrintEnv => devshell::print_env(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

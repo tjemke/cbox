@@ -130,7 +130,8 @@ impl fmt::Display for GitMode {
     }
 }
 
-/// The word guest.nix's cbox-enter reads from /run/cbox/devshell-mode.
+/// The word `cbox-guest setup` leaves in /run/cbox/devshell-mode for
+/// `cbox-guest enter`.
 impl fmt::Display for Devshell {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -143,19 +144,34 @@ impl fmt::Display for Devshell {
 
 // ------------------------------------------------------------------- env
 
-/// The [`cred::ENV`] entry: a shell fragment the guest's `cbox-enter`
-/// sources, one `export NAME='value'` per variable. Values are quoted rather
-/// than validated: a token is opaque bytes and may hold anything. Names must
-/// pass [`is_var_name`], which is what keeps this to one assignment a line.
+/// The [`cred::ENV`] entry: one `NAME=value` per variable, each ending in a
+/// NUL byte, as /proc/PID/environ has them. `cbox-enter` sets them as they
+/// are, so nothing parses a value: a token is opaque bytes and may hold
+/// anything but NUL, which no variable can. Names must pass [`is_var_name`],
+/// so the first `=` is where the name ends.
 pub fn env_file(vars: &[(&str, Vec<u8>)]) -> Vec<u8> {
-    let mut out = b"# cbox session environment\n".to_vec();
+    let mut out = Vec::new();
     for (name, value) in vars {
         assert!(is_var_name(name), "not a variable name: {name:?}");
-        out.extend_from_slice(format!("export {name}=").as_bytes());
-        out.extend_from_slice(&quote(value));
-        out.push(b'\n');
+        assert!(!value.contains(&0), "a variable can't hold NUL");
+        out.extend_from_slice(name.as_bytes());
+        out.push(b'=');
+        out.extend_from_slice(value);
+        out.push(0);
     }
     out
+}
+
+/// What [`env_file`] wrote, leaving out anything it couldn't have.
+pub fn read_env_file(raw: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    raw.split(|&b| b == 0)
+        .filter_map(|entry| {
+            let eq = entry.iter().position(|&b| b == b'=')?;
+            let (name, value) = (&entry[..eq], &entry[eq + 1..]);
+            let name_ok = std::str::from_utf8(name).is_ok_and(is_var_name);
+            name_ok.then(|| (name.to_vec(), value.to_vec()))
+        })
+        .collect()
 }
 
 /// A shell variable name, as `--env` takes it: never `NAME=VALUE`.
@@ -167,8 +183,8 @@ pub fn is_var_name(s: &str) -> bool {
         && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// POSIX single-quoting, for text a shell in the box parses: the
-/// [`env_file`], and the command line ssh hands the agent's login shell.
+/// POSIX single-quoting, for text a shell in the box parses: the command
+/// line ssh hands the agent's login shell.
 /// Single quotes make every byte literal, so the only case to handle is the
 /// quote itself: close, emit an escaped one, reopen.
 pub fn quote(bytes: &[u8]) -> Vec<u8> {
@@ -295,17 +311,21 @@ mod tests {
     }
 
     #[test]
-    fn env_file_quotes_values() {
-        let vars = [("ANTHROPIC_API_KEY", b"sk-tok'en with spaces".to_vec())];
+    fn env_file_carries_any_value_as_it_is() {
+        let weird = b"it's $(id) `id` \\ a\nb = c".to_vec();
+        let vars = [("ANTHROPIC_API_KEY", weird.clone()), ("EMPTY", Vec::new())];
+        let raw = env_file(&vars);
+        assert_eq!(&raw[..18], b"ANTHROPIC_API_KEY=");
         assert_eq!(
-            String::from_utf8(env_file(&vars)).unwrap(),
-            "# cbox session environment\n\
-             export ANTHROPIC_API_KEY='sk-tok'\\''en with spaces'\n"
+            read_env_file(&raw),
+            [
+                (b"ANTHROPIC_API_KEY".to_vec(), weird),
+                (b"EMPTY".to_vec(), Vec::new())
+            ]
         );
-        assert_eq!(
-            String::from_utf8(env_file(&[])).unwrap(),
-            "# cbox session environment\n"
-        );
+        assert!(env_file(&[]).is_empty());
+        // What env_file can't have written is left out.
+        assert!(read_env_file(b"no-equals\x00=x\x001A=y\x00a b=z\x00").is_empty());
     }
 
     fn quoted(s: &str) -> String {

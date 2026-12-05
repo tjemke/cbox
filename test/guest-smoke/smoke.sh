@@ -71,7 +71,8 @@ holds() { if "$@"; then echo yes; else echo no; fi; }
 
 # --- boot, exit status, the command's own arguments ---------------------------
 
-weird="it's \$(id) \`id\` \\ a  b"
+weird="it's \$(id) \`id\` \\ a  b
+second line"
 box "$dir" -- sh -c '
   echo up > /work/boot.out
   printf %s "$1" > /work/arg.out
@@ -131,6 +132,65 @@ env 400 agent
 devshell 700 agent
 devshell-mode 644 root"
 expect "cbox-enter is told the devshell mode" "$(found mode.out)" auto
+
+# --- a project with a devshell ------------------------------------------------------
+#
+# One that needs nothing the image doesn't have: its builder is the image's
+# own bash, from the nixpkgs the image was built from (`outputs` because
+# print-dev-env writes to each of them).
+
+ds=$scratch/devshell-project
+mkdir "$ds"
+cat > "$ds/shell.nix" <<'NIX'
+let pkgs = import <nixpkgs> {}; in
+derivation {
+  name = "cbox-smoke-shell";
+  system = builtins.currentSystem;
+  outputs = ["out"];
+  builder = "${pkgs.bash}/bin/bash";
+  args = ["-c" "echo > $out"];
+  CBOX_SMOKE_DEVSHELL = "from the devshell";
+  shellHook = "export CBOX_SMOKE_HOOK=ran";
+}
+NIX
+probe_devshell='
+  printf "%s|%s|" "${CBOX_SMOKE_DEVSHELL:-none}" "${CBOX_SMOKE_HOOK:-none}" > /work/ds.out
+  if [ "$SHELL" = "$(getent passwd "$(id -un)" | cut -d: -f7)" ]; then echo login; else echo "$SHELL"; fi >> /work/ds.out
+'
+rm -f "$ds/ds.out"
+box --devshell=auto "$ds" -- sh -c "$probe_devshell"
+expect "--devshell=auto enters the devshell, shellHook and all, with the login shell as SHELL" \
+  "$(cat "$ds/ds.out" 2> /dev/null)" "from the devshell|ran|login"
+rm -f "$ds/ds.out"
+box --devshell=never "$ds" -- sh -c "$probe_devshell"
+expect "--devshell=never leaves it out" "$(cat "$ds/ds.out" 2> /dev/null)" "none|none|login"
+
+cp "$ds/shell.nix" "$ds/shell.nix.good"
+echo "this is not nix (" > "$ds/shell.nix"
+rm -f "$ds/ran.out"
+box --devshell=always "$ds" -- sh -c 'echo ran > /work/ran.out'
+rc=$?
+expect "--devshell=always starts no session when the devshell doesn't build" \
+  "$rc,$(cat "$ds/ran.out" 2> /dev/null)" "1,"
+box --devshell=auto "$ds" -- sh -c 'echo ran > /work/ran.out'
+expect "--devshell=auto starts a plain shell when it doesn't build" "$(cat "$ds/ran.out" 2> /dev/null)" ran
+mv "$ds/shell.nix.good" "$ds/shell.nix"
+
+# --- cbox.memoryGuard ---------------------------------------------------------------
+
+box "$dir" -- sh -c '
+  total=$(( $(awk "/^MemTotal:/ { print \$2 }" /proc/meminfo) * 1024 ))
+  reserve=$(( total * 15 / 100 ))
+  [ "$reserve" -ge $(( 2 << 30 )) ] || reserve=$(( 2 << 30 ))
+  [ "$CLAUDE_CODE_TOOL_MEMORY_LIMIT" = $(( total - reserve )) ] && echo cap > /work/cap.out
+  grep -q "user@$(id -u)\.service" /proc/self/cgroup && echo scope > /work/scope.out
+'
+expect "the tool memory cap is total - max(2 GiB, 15%)" "$(found cap.out)" cap
+expect "the session runs in a scope under the agent's user manager" "$(found scope.out)" scope
+export CLAUDE_CODE_TOOL_MEMORY_LIMIT=none
+box --env CLAUDE_CODE_TOOL_MEMORY_LIMIT "$dir" -- sh -c 'printf %s "$CLAUDE_CODE_TOOL_MEMORY_LIMIT" > /work/cap.out'
+unset CLAUDE_CODE_TOOL_MEMORY_LIMIT
+expect "a cap passed in with --env wins" "$(found cap.out)" none
 
 # --- two boxes on one directory ----------------------------------------------------
 

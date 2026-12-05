@@ -75,20 +75,13 @@ in {
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = cfg.packages;
-    cbox.enterCommands = lib.mkIf (cfg.targetDir != null) ''
-      # cbox.rust.targetDir (see rust.nix).
-      if [ -z "''${CARGO_TARGET_DIR:-}" ]; then
-        # cbox-guest cargo-target picks the directory for the session's
-        # rustc (the devshell's, when there is one) and cleans up the others.
-        if cbox_target=$(${lib.getExe config.cbox.guestPackage} cargo-target \
-          ${lib.escapeShellArg cfg.targetDir} \
-          ${lib.optionalString (days != null) "--retention-days ${toString days}"}); then
-          if [ -n "$cbox_target" ]; then export CARGO_TARGET_DIR=$cbox_target; fi
-        else
-          echo "cbox-enter: no target dir of the box's own; cargo builds in the project's" >&2
-        fi
-      fi
-    '';
+    # cbox-enter picks the directory for the session's rustc (the
+    # devshell's, when there is one) unless the session already has
+    # CARGO_TARGET_DIR, and cleans up the others.
+    cbox.enter.cargoTarget = lib.mkIf (cfg.targetDir != null) {
+      root = cfg.targetDir;
+      retentionDays = days;
+    };
     cbox.extraNotes = lib.mkMerge [
       (lib.mkIf (cfg.packages != []) ''
         - A Rust toolchain from this box's nixpkgs is installed (cargo, rustc,
