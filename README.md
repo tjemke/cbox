@@ -106,6 +106,13 @@ that cache has gets built in the box.
 the box's `EDITOR` and `VISUAL`: Claude Code's Ctrl+G opens a prompt in it,
 and git uses it too. The default is NixOS's nano.
 
+Interactive shells have a one-line [starship](https://starship.rs) prompt: the
+box's id as `cbox ls` lists it (also in `$CBOX_ID`), the directory, git, a ❄️
+in the devshell and how long a slow command took, with no Nerd Font symbols.
+Each of cbox's settings is a default, so `programs.starship.settings` in a
+guest module replaces them key by key, and `programs.starship.enable = false;`
+brings back NixOS's own prompt.
+
 For Rust, `cbox.rust.enable = true;` in a guest module puts a toolchain in the
 image (cargo, rustc, clippy, rustfmt and a C compiler to link with, from the
 image's nixpkgs), so a box doesn't fetch several hundred MiB into its empty

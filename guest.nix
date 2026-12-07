@@ -601,6 +601,37 @@ in {
           HISTSIZE = "100000";
         };
     };
+    # The prompt of interactive sessions (`cbox` with no command, `cbox
+    # attach`), on one line: the box's id (CBOX_ID, which cbox-enter sets),
+    # the directory, git, a snowflake in the devshell, how long a slow command
+    # took. No Nerd Font symbols. Each value is a default, so a guest module's
+    # `programs.starship.settings` replaces it, key by key, and
+    # `programs.starship.enable = false` brings back NixOS's own PS1. Claude
+    # Code's Bash tool runs non-interactive shells, which don't load it.
+    programs.starship = {
+      enable = lib.mkDefault true;
+      settings = lib.mapAttrsRecursive (_: lib.mkDefault) {
+        add_newline = false;
+        format = lib.concatStrings [
+          "\${env_var.CBOX_ID}"
+          "$directory"
+          "$git_branch"
+          "$git_state"
+          "$git_status"
+          "$nix_shell"
+          "$cmd_duration"
+          "$jobs"
+          "$character"
+        ];
+        env_var.CBOX_ID = {
+          format = "[$env_value]($style) ";
+          style = "bold blue";
+        };
+        git_branch.format = "[$branch]($style) ";
+        nix_shell.format = "[$symbol]($style)";
+        cmd_duration.format = "[$duration]($style) ";
+      };
+    };
     # Several shells (cbox attach) append rather than overwrite each other.
     programs.bash.interactiveShellInit = lib.mkIf cfg.persist.project.shellHistory "shopt -s histappend";
     documentation.enable = false;
