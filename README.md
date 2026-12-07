@@ -54,6 +54,20 @@ cbox attach      # another shell in the same box
 cbox ls | stop ID | gc
 ```
 
+To fetch the token only for the box that needs it, and leave it out of your
+shell's environment, wrap `cbox` in a shell function on the host. The other
+verbs don't need the token, so they skip the database:
+
+```sh
+cbox() {
+  case ${1-} in
+    attach|view|ls|stop|gc|help|-h|--help|-V|--version) command cbox "$@" ;;
+    *) CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-$(keepassxc-cli show -s -a Password ~/db.kdbx claude)} \
+         command cbox "$@" ;;
+  esac
+}
+```
+
 Inside, `nix develop` works (the guest has a writable store overlay on a
 scratch disk), downloaded Linux binaries run via nix-ld, and
 `~/.claude/CLAUDE.md` tells the agent all of this. `nixpkgs#…` in the box is
