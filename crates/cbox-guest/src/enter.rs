@@ -4,7 +4,8 @@
 //!
 //! In order, each step seeing what the ones before it set:
 //!
-//! 1. The variables cbox passed in (`--env`, the token).
+//! 1. The variables cbox passed in (`--env`, the token), and CBOX_ID, the
+//!    box's id as `cbox ls` lists it, which the prompt starts with.
 //! 2. With `--devshell=auto` or `always`, the project's devshell. `auto`
 //!    fails open: a project with no devshell, or one that doesn't build,
 //!    gets a plain shell (to fix it from, in the second case). `always`
@@ -38,12 +39,15 @@ use anyhow::{Context, Result};
 use cbox_protocol::{read_env_file, Devshell};
 use serde::Deserialize;
 
-use crate::{cargo_target, devshell};
+use crate::{cargo_target, devshell, setup};
 
 /// The variables cbox passed in; `setup` leaves them here, the agent's.
 const ENV: &str = "/run/cbox/env";
 
 const WORK: &str = "/work";
+
+/// The box's id, for the prompt (guest.nix's starship settings).
+const ID_VAR: &str = "CBOX_ID";
 
 /// What the image was built with: guest.nix writes it to the store, and
 /// cbox-enter's wrapper passes its path.
@@ -85,6 +89,9 @@ pub fn run(config: &Path, cmd: &[OsString]) -> Result<ExitCode> {
         for (name, value) in read_env_file(&raw) {
             env::set_var(OsString::from_vec(name), OsString::from_vec(value));
         }
+    }
+    if let Ok(id) = fs::read_to_string(setup::ID) {
+        env::set_var(ID_VAR, id.trim());
     }
     env::set_current_dir(WORK).with_context(|| format!("entering {WORK}"))?;
 

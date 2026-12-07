@@ -24,6 +24,7 @@ pub fn write(
     lan: bool,
     devshell: Devshell,
     shared: bool,
+    id: &str,
     pass_env: &[String],
 ) -> Result<()> {
     let dir = run.join("cred");
@@ -45,6 +46,7 @@ pub fn write(
         lan,
         devshell,
         shared,
+        id: id.to_string(),
     };
     fs::write(dir.join(cred::SETTINGS), settings.encode())?;
 

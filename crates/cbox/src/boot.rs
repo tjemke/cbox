@@ -62,6 +62,7 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
         a.lan,
         a.devshell,
         !shared.is_empty(),
+        &id,
         &pass_env,
     )?;
     #[cfg(feature = "persist-global")]

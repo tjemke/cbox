@@ -370,5 +370,10 @@ mod tests {
         // A path separator would escape the state directory entirely.
         let slashy = id_for(Path::new("/src/a/../b")).unwrap();
         assert!(!slashy.contains('/'), "{slashy}");
+
+        // The box takes only ids like these for its prompt.
+        for i in [&id, &long, &slashy, &id_for(Path::new("/")).unwrap()] {
+            assert!(cbox_protocol::is_box_id(i), "{i}");
+        }
     }
 }

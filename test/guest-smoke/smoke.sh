@@ -121,17 +121,23 @@ expect "--devshell=auto starts a plain shell without one" "$(found devshell.out)
 
 box --devshell=auto "$dir" -- sh -c '
   cd /run/cbox
-  stat -c "%n %a %U" . ssh_host_ed25519_key authorized_keys env devshell devshell-mode \
+  stat -c "%n %a %U" . ssh_host_ed25519_key authorized_keys env id devshell devshell-mode \
     > /work/run.out 2>&1
   cat devshell-mode > /work/mode.out
+  echo "$CBOX_ID" > /work/id.out
 '
 expect "/run/cbox has what it had, as it had it" "$(found run.out)" ". 755 root
 ssh_host_ed25519_key 600 root
 authorized_keys 644 root
 env 400 agent
+id 644 root
 devshell 700 agent
 devshell-mode 644 root"
 expect "cbox-enter is told the devshell mode" "$(found mode.out)" auto
+case $(found id.out) in
+  project-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) pass "the session has the box's id, for the prompt" ;;
+  *) fail "the session has the box's id, for the prompt: got '$(found id.out)'" ;;
+esac
 
 # --- a project with a devshell ------------------------------------------------------
 #

@@ -86,6 +86,8 @@ pub struct Settings {
     /// Another box had the project, or a directory in or around it, open
     /// when this one started.
     pub shared: bool,
+    /// The box's id, as `cbox ls` lists it and `cbox attach` takes it.
+    pub id: String,
 }
 
 impl Settings {
@@ -172,6 +174,16 @@ pub fn read_env_file(raw: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
             name_ok.then(|| (name.to_vec(), value.to_vec()))
         })
         .collect()
+}
+
+/// Whether `s` can be a box's id ([`Settings::id`]): what cbox makes them
+/// from, the project directory's name with anything else replaced, then a
+/// dash and random hex. The box shows it in its prompt, so nothing a
+/// terminal would act on.
+pub fn is_box_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
 /// A shell variable name, as `--env` takes it: never `NAME=VALUE`.
@@ -267,10 +279,11 @@ mod tests {
             lan: true,
             devshell: Devshell::Always,
             shared: true,
+            id: "proj-0a1b2c".into(),
         };
         assert_eq!(
             String::from_utf8(s.encode()).unwrap(),
-            r#"{"git":"rw","lan":true,"devshell":"always","shared":true}"#
+            r#"{"git":"rw","lan":true,"devshell":"always","shared":true,"id":"proj-0a1b2c"}"#
         );
         assert_eq!(Settings::decode(&s.encode()).unwrap(), s);
         // Left out: the default. Unknown: ignored.
@@ -298,6 +311,16 @@ mod tests {
         );
         assert!(persist_global::decode(br#"{".claude.json": "model"}"#).is_err());
         assert!(persist_global::decode(b"[]").is_err());
+    }
+
+    #[test]
+    fn box_ids_are_checked() {
+        for ok in ["work-0a1b2c", "my.proj_2-ffffff", "box-000000"] {
+            assert!(is_box_id(ok), "{ok}");
+        }
+        for bad in ["", "a b", "a\x1b[31m", "a/b", "$(id)", "é"] {
+            assert!(!is_box_id(bad), "{bad}");
+        }
     }
 
     #[test]

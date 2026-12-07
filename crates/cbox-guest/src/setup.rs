@@ -5,8 +5,8 @@
 //! end, restoring kept state, fail open.
 //!
 //! What it leaves in /run/cbox is read by sshd (the host key and
-//! authorized_keys) and by `cbox-guest enter` (env, devshell, devshell-mode,
-//! shared).
+//! authorized_keys) and by `cbox-guest enter` (env, id, devshell,
+//! devshell-mode, shared).
 
 use std::ffi::CString;
 use std::fs::{self, OpenOptions};
@@ -22,6 +22,10 @@ use cbox_protocol::{cred, Devshell, GitMode, Settings, FW_CFG_PREFIX, READY};
 const FW_CFG_BY_NAME: &str = "/sys/firmware/qemu_fw_cfg/by_name";
 
 const RUN: &str = "/run/cbox";
+
+/// The box's id, for `cbox-guest enter` to put in the session's
+/// environment.
+pub const ID: &str = "/run/cbox/id";
 
 /// Who the session belongs to (guest.nix's `users.users.agent`).
 const AGENT: &str = "agent";
@@ -68,6 +72,16 @@ pub fn run(opts: &Options) -> Result<()> {
         let path = run.join("env");
         write(&path, &env, 0o400)?;
         chown(&path, Some(agent.uid), Some(agent.gid))?;
+    }
+
+    // Only for the prompt, so an id that couldn't be one is left out rather
+    // than failing the session.
+    if cbox_protocol::is_box_id(&settings.id) {
+        write(
+            Path::new(ID),
+            format!("{}\n", settings.id).as_bytes(),
+            0o644,
+        )?;
     }
 
     if settings.lan {
