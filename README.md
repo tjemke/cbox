@@ -102,6 +102,10 @@ that cache has gets built in the box.
 
 `CBOX_DEVSHELL` sets it for every box, `--devshell=WHEN` for one.
 
+`cbox.editor = pkgs.helix;` in a guest module installs an editor and makes it
+the box's `EDITOR` and `VISUAL`: Claude Code's Ctrl+G opens a prompt in it,
+and git uses it too. The default is NixOS's nano.
+
 For Rust, `cbox.rust.enable = true;` in a guest module puts a toolchain in the
 image (cargo, rustc, clippy, rustfmt and a C compiler to link with, from the
 image's nixpkgs), so a box doesn't fetch several hundred MiB into its empty

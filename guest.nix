@@ -276,6 +276,16 @@ in {
         description = "Keep bash history in the shared directory.";
       };
     };
+    editor = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      default = null;
+      example = lib.literalExpression "pkgs.helix";
+      description = ''
+        The editor to install and make the box's EDITOR and VISUAL, by its
+        `meta.mainProgram`: what Claude Code opens a prompt in (Ctrl+G),
+        and what git and the rest run. null leaves NixOS's default, nano.
+      '';
+    };
     display = lib.mkOption {
       type = lib.types.str;
       default = "1920x1080x24";
@@ -577,9 +587,14 @@ in {
           # not compile against gcc 16 today, which is exactly that.
           kitty.terminfo
         ]
-        ++ lib.optional cfg.rtk.enable cfg.rtk.package;
+        ++ lib.optional cfg.rtk.enable cfg.rtk.package
+        ++ lib.optional (cfg.editor != null) cfg.editor;
       variables =
         {DISPLAY = ":99";}
+        // lib.optionalAttrs (cfg.editor != null) {
+          EDITOR = lib.getExe cfg.editor;
+          VISUAL = lib.getExe cfg.editor;
+        }
         // lib.optionalAttrs cfg.persist.project.shellHistory {
           HISTFILE = "${persistProjectDir}/bash_history";
           HISTFILESIZE = "100000";
