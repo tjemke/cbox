@@ -113,6 +113,15 @@ Each of cbox's settings is a default, so `programs.starship.settings` in a
 guest module replaces them key by key, and `programs.starship.enable = false;`
 brings back NixOS's own prompt.
 
+python3 is always in the box. `cbox.python`, on by default, adds ruff and uv,
+and a note in the agent's `~/.claude/CLAUDE.md`: the Python it writes, scripts
+included, has type annotations (ruff's `ANN` rules check them), is formatted
+with `ruff format` and typechecks under `uvx ty check`, unless the project
+configures other tools. ty comes from PyPI rather than nixpkgs, which lags far
+behind it (0.0.91 against 1.2.0 as of this writing): the first `uvx ty` in a box
+downloads it. `cbox.python.packages` takes another list;
+`cbox.python.enable = false;` drops ruff, uv and the note, but not python3.
+
 For Rust, `cbox.rust.enable = true;` in a guest module puts a toolchain in the
 image (cargo, rustc, clippy, rustfmt and a C compiler to link with, from the
 image's nixpkgs), so a box doesn't fetch several hundred MiB into its empty

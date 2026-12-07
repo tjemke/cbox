@@ -137,7 +137,7 @@
 in {
   # Each optional part of the box with more than a few lines to it, in a file
   # of its own, so what it adds is all in one place.
-  imports = [./rust.nix];
+  imports = [./python.nix ./rust.nix];
 
   options.cbox = {
     guestPackage = lib.mkOption {
@@ -574,6 +574,8 @@ in {
           git
           google-chrome
           jaq
+          # Claude Code reaches for it all the time, whatever the project,
+          # so it stays in the image with cbox.python off.
           python3
           ripgrep
           # Terminfo for whatever terminal the human ssh'd in from. ncurses'
