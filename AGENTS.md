@@ -43,6 +43,10 @@ Subjects are lowercase and imperative, prefixed with the area they touch
 why, wrapped at 72 columns. End each message with the co-author trailer your
 harness asks for.
 
+Each commit adds its own entry to CHANGELOG.md, under Unreleased: in Added,
+Changed, Fixed or Removed for what a user would notice, in Internal for the
+rest. One line or two, saying what changed for them rather than how.
+
 Inside a cbox, `/work/.git` is read-only unless the session was started with
 `--git rw`, so you can't commit. When asked to commit there, write a commit plan
 instead, and the maintainer runs it on the host:

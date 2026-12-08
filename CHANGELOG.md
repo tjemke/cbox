@@ -1,0 +1,22 @@
+# Changelog
+
+What changed in cbox, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). cbox has no releases
+yet, so everything is under Unreleased. Added, Changed, Fixed and Removed are
+what a user notices; Internal is for changes to how cbox is built that don't
+change what it does.
+
+## Unreleased
+
+### Added
+
+- `cbox.python`, on by default: ruff and uv in the image, and a note telling
+  the agent that its Python has type annotations, is formatted with
+  `ruff format` and typechecks under `uvx ty check`.
+- Interactive shells have a one-line starship prompt that starts with the
+  box's id.
+- Sessions get the box's id, the one `cbox ls` lists, as `$CBOX_ID`.
+- `cbox.editor`: an editor to install and make the box's `EDITOR` and
+  `VISUAL`, which Claude Code opens a prompt in on Ctrl+G.
+- The README shows how to fetch the token from a password manager only for
+  `cbox run`, with a shell function on the host.
