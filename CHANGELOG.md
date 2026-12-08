@@ -10,6 +10,9 @@ change what it does.
 
 ### Added
 
+- rust-analyzer checks the project in a target dir of its own
+  (`$CARGO_TARGET_DIR/rust-analyzer`), so it and the agent's builds don't wait
+  for each other's lock.
 - `gh` is in the box. It gets no token unless one is passed with
   `--env GH_TOKEN`.
 - `cbox.python`, on by default: ruff and uv in the image, and a note telling

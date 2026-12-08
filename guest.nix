@@ -126,6 +126,17 @@
     + lib.optionalString cfg.rtk.enable "\n@RTK.md\n"
   );
 
+  # rust-analyzer checks the project with cargo after every save, as the
+  # agent's own builds do, and by default in the same target dir: each waits
+  # for the other's lock, the agent's `cargo build` right after an edit most
+  # of all. `cargo.targetDir = true` gives it a directory of its own inside
+  # that one ($CARGO_TARGET_DIR/rust-analyzer), at the cost of a second set of
+  # check artifacts. Any rust-analyzer in the box reads it, one an LSP plugin
+  # starts included; a project's own rust-analyzer.toml takes precedence.
+  rustAnalyzerConfig = (pkgs.formats.toml {}).generate "rust-analyzer.toml" {
+    cargo.targetDir = true;
+  };
+
   # rtk's own agent instructions for this rtk version, taken from what
   # `rtk init -g` would write, so they can't drift from the binary.
   rtkNotes = pkgs.runCommand "cbox-RTK.md" {} ''
@@ -524,6 +535,19 @@ in {
       };
       "/home/agent/.claude/CLAUDE.md"."L+".argument = "${agentNotes}";
       "/home/agent/.claude/RTK.md" = lib.mkIf cfg.rtk.enable {"L+".argument = "${rtkNotes}";};
+      # The agent's, like the rest of its home; tmpfiles would make missing
+      # parents root's.
+      "/home/agent/.config".d = {
+        mode = "0755";
+        user = "agent";
+        group = "users";
+      };
+      "/home/agent/.config/rust-analyzer".d = {
+        mode = "0755";
+        user = "agent";
+        group = "users";
+      };
+      "/home/agent/.config/rust-analyzer/rust-analyzer.toml"."L+".argument = "${rustAnalyzerConfig}";
       "/home/agent/.claude/settings.json".f = lib.mkIf (cfg.claudeCode.settings != {}) {
         mode = "0600";
         user = "agent";
