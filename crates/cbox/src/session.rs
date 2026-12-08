@@ -39,11 +39,9 @@ pub fn disk_root() -> Result<PathBuf> {
     Ok(home()?.join(".cache").join("cbox"))
 }
 
+/// std's: $HOME, or the passwd entry's home when it is unset or empty.
 pub fn home() -> Result<PathBuf> {
-    let h = env::var_os("HOME")
-        .filter(|v| !v.is_empty())
-        .context("HOME is not set")?;
-    Ok(PathBuf::from(h))
+    env::home_dir().context("no home directory: HOME is unset and the passwd entry has none")
 }
 
 /// The microvm.nix runner, baked in by the Nix wrapper.

@@ -23,6 +23,8 @@ change what it does.
 
 ### Changed
 
+- cbox starts without `HOME` set, finding the home directory in the passwd
+  entry instead of refusing.
 - Errors such as "/dev/kvm is not usable by ..." name the user cbox actually
   runs as, from the passwd entry, rather than `$USER`.
 - `cbox --help` shows both forms of usage, `cbox [OPTIONS] [DIR] [-- CMD...]`
