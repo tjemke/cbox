@@ -13,7 +13,7 @@ use nix::errno::Errno;
 use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
 use nix::sys::signal::kill;
 use nix::sys::stat::{umask, Mode};
-use nix::unistd::{access, getgid, getuid, AccessFlags, Pid};
+use nix::unistd::{access, getgid, getuid, AccessFlags, Pid, User};
 
 /// Session directories hold the private keys and the API token; nothing in
 /// them is ever meant to be group- or world-readable.
@@ -47,12 +47,16 @@ pub fn uid_gid() -> (u32, u32) {
     (getuid().as_raw(), getgid().as_raw())
 }
 
-/// Only ever used in an error message, so a missing $USER degrading to the
-/// numeric uid is fine.
+/// The name of the user cbox runs as, from the passwd entry for the real
+/// uid: the user /dev/kvm's permissions are checked against, which $USER
+/// need not be (after `su`, or set by hand). For error messages, so a uid
+/// without an entry is just its number.
 pub fn whoami() -> String {
-    std::env::var("USER")
-        .or_else(|_| std::env::var("LOGNAME"))
-        .unwrap_or_else(|_| format!("uid {}", getuid()))
+    let uid = getuid();
+    match User::from_uid(uid) {
+        Ok(Some(user)) => user.name,
+        _ => format!("uid {uid}"),
+    }
 }
 
 /// `--flag=VALUE` where VALUE is a path, which on Unix need not be UTF-8.
@@ -72,5 +76,24 @@ pub fn readable(fd: impl AsFd, timeout_ms: u16) -> Result<bool> {
         Ok(n) => Ok(n > 0),
         Err(Errno::EINTR) => Ok(false),
         Err(e) => Err(e).context("poll"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whoami_names_the_real_user_whatever_user_says() {
+        let name = whoami();
+        assert!(!name.is_empty());
+        // The same answer the system's own `id -un` gives.
+        let id = std::process::Command::new("id")
+            .arg("-un")
+            .output()
+            .unwrap();
+        if id.status.success() {
+            assert_eq!(name, String::from_utf8_lossy(&id.stdout).trim());
+        }
     }
 }

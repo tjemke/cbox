@@ -23,6 +23,8 @@ change what it does.
 
 ### Changed
 
+- Errors such as "/dev/kvm is not usable by ..." name the user cbox actually
+  runs as, from the passwd entry, rather than `$USER`.
 - `cbox --help` shows both forms of usage, `cbox [OPTIONS] [DIR] [-- CMD...]`
   and `cbox <COMMAND>`; clap itself now makes `run` the default subcommand.
 
