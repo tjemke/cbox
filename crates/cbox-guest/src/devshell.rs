@@ -5,9 +5,8 @@
 //! agent can write anyway, and nothing of it runs on the host.
 
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -32,10 +31,15 @@ pub fn prepare(d: &Path, project: &Path, nix: &Path, system: &str) -> Result<Opt
         .truncate(true)
         .open(d.join("lock"))
         .context("opening the devshell's lock")?;
-    if !flock(&lock, libc::LOCK_EX | libc::LOCK_NB) {
-        eprintln!("cbox: waiting for another session to set up the devshell");
-        if !flock(&lock, libc::LOCK_EX) {
-            bail!("could not lock {}", d.join("lock").display());
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            eprintln!("cbox: waiting for another session to set up the devshell");
+            lock.lock()
+                .with_context(|| format!("could not lock {}", d.join("lock").display()))?;
+        }
+        Err(TryLockError::Error(e)) => {
+            return Err(e).with_context(|| format!("could not lock {}", d.join("lock").display()));
         }
     }
 
@@ -114,10 +118,6 @@ fn which(project: &Path, nix: &Path, system: &str) -> Result<Option<Vec<OsString
         return Ok(Some(vec!["--file".into(), shell_nix.into_os_string()]));
     }
     Ok(None)
-}
-
-fn flock(f: &File, op: libc::c_int) -> bool {
-    unsafe { libc::flock(f.as_raw_fd(), op) == 0 }
 }
 
 /// The environment and working directory `env.sh` leaves: what a session

@@ -20,3 +20,9 @@ change what it does.
   `VISUAL`, which Claude Code opens a prompt in on Ctrl+G.
 - The README shows how to fetch the token from a password manager only for
   `cbox run`, with a shell function on the host.
+
+### Internal
+
+- cbox has no `unsafe` code of its own: its system calls go through nix and
+  std, and the guest's cargo cleanup gets a process group of its own instead
+  of a session.

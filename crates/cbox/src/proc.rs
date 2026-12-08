@@ -16,6 +16,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use nix::sys::signal::{kill, Signal};
+use nix::unistd::Pid;
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 static FOREGROUND: AtomicI32 = AtomicI32::new(0);
@@ -34,7 +36,7 @@ pub fn watch_signals() -> Result<()> {
             INTERRUPTED.store(true, Ordering::SeqCst);
             let pid = FOREGROUND.load(Ordering::SeqCst);
             if pid > 0 {
-                unsafe { libc::kill(pid, SIGTERM) };
+                let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
             }
         }
     });
@@ -87,7 +89,7 @@ pub fn wait_bounded(child: &mut Child, limit: Duration) {
 /// its pid stays reserved until we reap it, so the signal can't land on whatever
 /// process the kernel hands the number to next.
 pub fn terminate(mut child: Child, grace: Duration) {
-    unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    let _ = kill(Pid::from_raw(child.id() as i32), Signal::SIGTERM);
     wait_bounded(&mut child, grace);
 }
 

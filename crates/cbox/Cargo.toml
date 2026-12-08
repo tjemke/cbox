@@ -9,7 +9,7 @@ description = "Ephemeral NixOS microVMs for coding agents, with a headed browser
 anyhow.workspace = true
 clap = { workspace = true, features = ["env"] }
 jiff = "0.2.38"
-libc.workspace = true
+nix = { workspace = true, features = ["fs", "poll", "signal", "user"] }
 signal-hook = "0.3"
 cbox-protocol = { path = "../cbox-protocol", features = ["clap"] }
 cbox-persist-global = { path = "../cbox-persist-global", optional = true }

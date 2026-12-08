@@ -17,6 +17,7 @@ use anyhow::{bail, Context, Result};
 use cbox_protocol::{GitMode, READY, SSH_DEST};
 use jiff::civil::Date;
 use jiff::Zoned;
+use nix::unistd::AccessFlags;
 
 use crate::proc::{exit_code, interrupted, spawn_logged, wait_foreground};
 use crate::session::{self, Session};
@@ -39,10 +40,10 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
     }
 
     // Checked before anything is created, so an unusable host fails cheaply.
-    if !accessible("/dev/kvm", libc::R_OK | libc::W_OK) {
+    if !accessible("/dev/kvm", AccessFlags::R_OK | AccessFlags::W_OK) {
         bail!("/dev/kvm is not usable by {}", whoami());
     }
-    if !accessible("/dev/vhost-vsock", libc::W_OK) {
+    if !accessible("/dev/vhost-vsock", AccessFlags::W_OK) {
         bail!("/dev/vhost-vsock is not usable by {}", whoami());
     }
 
@@ -215,7 +216,7 @@ fn confirm_git_rw() -> Result<()> {
     }
     eprint!("cbox: start with a writable .git? [y/N] ");
     io::stderr().flush()?;
-    while !readable(libc::STDIN_FILENO, 100)? {
+    while !readable(io::stdin(), 100)? {
         if interrupted() {
             eprintln!();
             bail!("interrupted");

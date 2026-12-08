@@ -8,7 +8,6 @@
 //! authorized_keys) and by `cbox-guest enter` (env, id, devshell,
 //! devshell-mode, shared).
 
-use std::ffi::CString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{chown, DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -247,17 +246,18 @@ struct User {
 }
 
 impl User {
-    /// The user's id and primary group, from the passwd database.
+    /// The user's id and primary group, from the passwd database
+    /// (getpwnam_r, through `nix`).
     fn named(name: &str) -> Result<User> {
-        let c = CString::new(name).expect("no NUL");
-        // getpwnam's result is valid until the next call; both ids are
-        // copied out before anything else can make one.
-        let pw = unsafe { libc::getpwnam(c.as_ptr()) };
-        if pw.is_null() {
+        let Some(pw) = nix::unistd::User::from_name(name)
+            .with_context(|| format!("looking up user {name}"))?
+        else {
             bail!("no user {name}");
-        }
-        let (uid, gid) = unsafe { ((*pw).pw_uid, (*pw).pw_gid) };
-        Ok(User { uid, gid })
+        };
+        Ok(User {
+            uid: pw.uid.as_raw(),
+            gid: pw.gid.as_raw(),
+        })
     }
 }
 

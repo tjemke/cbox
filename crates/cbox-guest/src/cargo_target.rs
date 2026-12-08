@@ -124,14 +124,12 @@ fn remove_in_background(root: &Path) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    // A session of its own, as `setsid` gives it: nothing of the login's
-    // reaches it when the session ends.
-    unsafe {
-        rm.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
+    // A process group of its own: the hangup a terminal sends when the
+    // session ends, or the connection drops, goes to the foreground group,
+    // and this isn't in it. (Tested against setsid, which this replaced:
+    // both survive either way, while one left in the session's group gets
+    // the SIGHUP.)
+    rm.process_group(0);
     let _ = rm.spawn();
 }
 
