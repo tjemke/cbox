@@ -198,6 +198,13 @@ Options: `--git rw` (let the agent commit, see below), `--lan` (allow private
 addresses), `--env NAME` (pass another host variable), `--keep` (keep the
 session dir and logs in `$XDG_RUNTIME_DIR/cbox/<id>` for debugging).
 
+`gh` is in the box, since Claude Code uses it for anything on GitHub: issues,
+PR reviews, CI logs (`gh run view --log-failed`). It needs a token for all of
+it, even on public repositories, and cbox passes none by default. To give it
+one, `cbox --env GH_TOKEN` with a fine-grained token that can only read. The
+agent can read the token, and with `--git ro` the token is what limits it: one
+that can write could open pull requests or comment through the API.
+
 Several boxes can have the same directory open, but file locks don't reach
 from one to another: virtiofsd offers none, so a lock taken in a box holds only
 inside it, and the host's locks never reach a box either. Whatever locks files

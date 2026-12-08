@@ -386,6 +386,9 @@ in {
           curl
           fd
           git
+          # Claude Code reaches for it for anything on GitHub. It does nothing
+          # without a token, and none is passed unless asked for (README).
+          gh
           google-chrome
           jaq
           # Claude Code reaches for it all the time, whatever the project,

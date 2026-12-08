@@ -10,6 +10,8 @@ change what it does.
 
 ### Added
 
+- `gh` is in the box. It gets no token unless one is passed with
+  `--env GH_TOKEN`.
 - `cbox.python`, on by default: ruff and uv in the image, and a note telling
   the agent that its Python has type annotations, is formatted with
   `ruff format` and typechecks under `uvx ty check`.
