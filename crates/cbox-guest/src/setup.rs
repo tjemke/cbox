@@ -5,7 +5,7 @@
 //! end, restoring kept state, fail open.
 //!
 //! What it leaves in /run/cbox is read by sshd (the host key and
-//! authorized_keys) and by `cbox-guest enter` (env, id, devshell,
+//! authorized_keys) and by `cbox-guest enter` (env, id, lsp, devshell,
 //! devshell-mode, shared).
 
 use std::fs::{self, OpenOptions};
@@ -25,6 +25,9 @@ const RUN: &str = "/run/cbox";
 /// The box's id, for `cbox-guest enter` to put in the session's
 /// environment.
 pub const ID: &str = "/run/cbox/id";
+
+/// There when the session asked for LSP plugins (`cbox --lsp`).
+pub const LSP: &str = "/run/cbox/lsp";
 
 /// Who the session belongs to (guest.nix's `users.users.agent`).
 const AGENT: &str = "agent";
@@ -81,6 +84,10 @@ pub fn run(opts: &Options) -> Result<()> {
             format!("{}\n", settings.id).as_bytes(),
             0o644,
         )?;
+    }
+
+    if settings.lsp {
+        write(Path::new(LSP), b"", 0o644)?;
     }
 
     if settings.lan {

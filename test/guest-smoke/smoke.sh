@@ -198,6 +198,30 @@ box --env CLAUDE_CODE_TOOL_MEMORY_LIMIT "$dir" -- sh -c 'printf %s "$CLAUDE_CODE
 unset CLAUDE_CODE_TOOL_MEMORY_LIMIT
 expect "a cap passed in with --env wins" "$(found cap.out)" none
 
+# --- LSP plugins, and what they build on --------------------------------------------
+#
+# --lsp needs GitHub. The image has no language server of its own but uvx
+# (cbox.python), so Astral's plugin is the one it can tell will be installed.
+
+probe_lsp='
+  claude plugin list --json > /work/plugins.out 2> /dev/null
+  jaq -r ".lspRecommendationDisabled" "$HOME/.claude.json" > /work/suggest.out
+  cat "$HOME/.config/rust-analyzer/rust-analyzer.toml" > /work/ra.out
+  stat -c %U "$HOME/.config" > /work/config-owner.out
+  gh --version > /dev/null && echo gh > /work/gh.out
+'
+box "$dir" -- sh -c "$probe_lsp"
+expect "Claude Code doesn't suggest LSP plugins" "$(found suggest.out)" true
+expect "rust-analyzer gets a target dir of its own" "$(found ra.out)" "[cargo]
+targetDir = true"
+expect "~/.config stays the agent's" "$(found config-owner.out)" agent
+expect "gh is in the box" "$(found gh.out)" gh
+expect "without --lsp, no LSP plugins are installed" \
+  "$(holds grep -q astral@astral-sh "$dir/plugins.out")" no
+box --lsp "$dir" -- sh -c "$probe_lsp"
+expect "--lsp installs the plugins for the servers on PATH" \
+  "$(holds grep -q astral@astral-sh "$dir/plugins.out")" yes
+
 # --- two boxes on one directory ----------------------------------------------------
 
 rm -f "$dir/a-up" "$dir/a-stop"

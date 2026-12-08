@@ -27,6 +27,10 @@ use crate::sys::{accessible, opt, readable, uid_gid, whoami};
 use crate::{cred, size, ssh, RunArgs};
 
 pub fn run(a: RunArgs) -> Result<ExitCode> {
+    // Before anything is created: a CBOX_LSP that isn't a boolean stops here.
+    let lsp = a
+        .lsp(env::var_os("CBOX_LSP").as_deref())
+        .map_err(anyhow::Error::msg)?;
     let runner = session::runner()?;
     warn_if_stale();
 
@@ -65,6 +69,7 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
         devshell: a.devshell,
         shared: !shared.is_empty(),
         id: id.clone(),
+        lsp,
     };
     cred::write(&sess.run, &settings, &pass_env)?;
     #[cfg(feature = "persist-global")]

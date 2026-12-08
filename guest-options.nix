@@ -1,6 +1,6 @@
 # The options of the box itself, which guest.nix implements. The optional
-# parts with more than a few lines to them (rust.nix, python.nix) declare
-# theirs next to what they do.
+# parts with more than a few lines to them (rust.nix, python.nix, lsp.nix)
+# declare theirs next to what they do.
 {
   lib,
   pkgs,
@@ -26,6 +26,21 @@
       description = ''
         Where cbox-enter puts a target dir for the session's rustc, and how
         long one no session uses is kept; set by cbox.rust (rust.nix).
+      '';
+    };
+    enter.lsp = lib.mkOption {
+      type = lib.types.nullOr (lib.types.submodule {
+        options = {
+          claude = lib.mkOption {type = lib.types.str;};
+          marketplaces = lib.mkOption {type = lib.types.listOf lib.types.str;};
+          waitSeconds = lib.mkOption {type = lib.types.ints.positive;};
+        };
+      });
+      default = null;
+      internal = true;
+      description = ''
+        What cbox-enter installs LSP plugins with for `cbox --lsp`; set by
+        cbox.lsp (lsp.nix).
       '';
     };
     extraNotes = lib.mkOption {

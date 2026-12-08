@@ -24,6 +24,7 @@
       then {systemdRun = "${config.systemd.package}/bin/systemd-run";}
       else null;
     cargoTarget = lib.mapNullable (t: {inherit (t) root retentionDays;}) cfg.enter.cargoTarget;
+    lsp = cfg.enter.lsp;
   });
   cbox-enter =
     pkgs.runCommand "cbox-enter" {
@@ -150,7 +151,7 @@ in {
   # them. Each optional part of the box with more than a few lines to it is
   # in a file of its own, options included, so what it adds is all in one
   # place.
-  imports = [./guest-options.nix ./python.nix ./rust.nix];
+  imports = [./guest-options.nix ./lsp.nix ./python.nix ./rust.nix];
 
   config = {
     cbox.claudeCode.settings = lib.mkMerge [
@@ -558,7 +559,7 @@ in {
       # Claude Code also suggests an LSP plugin when it opens a file one
       # covers and the server is on PATH. Every box starts with a new
       # ~/.claude.json, so it asked again in every box, whatever was answered
-      # in the last one.
+      # in the last one. `cbox --lsp` installs those plugins without asking.
       "/home/agent/.claude.json".f = {
         mode = "0600";
         user = "agent";

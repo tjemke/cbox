@@ -26,11 +26,41 @@ mod size;
 mod ssh;
 mod sys;
 
+use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use cbox_protocol::{Devshell, GitMode};
+use clap::builder::{BoolishValueParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand};
+
+impl RunArgs {
+    /// --lsp or --no-lsp, whichever came last; without either, CBOX_LSP
+    /// (`env`, its value); without that, off. CBOX_LSP isn't clap's `env`:
+    /// clap counts a value from the environment as given, so --no-lsp would
+    /// conflict with it instead of overriding it (clap-rs/clap#5591). uv
+    /// reads its flag-backed variables the same way, for the same reason.
+    fn lsp(&self, env: Option<&OsStr>) -> Result<bool, String> {
+        match (self.lsp, self.no_lsp) {
+            (true, _) => Ok(true),
+            (_, true) => Ok(false),
+            (false, false) => Ok(env_bool("CBOX_LSP", env)?.unwrap_or(false)),
+        }
+    }
+}
+
+/// A boolean from the environment, parsed by clap's own BoolishValueParser
+/// (yes/no, true/false, on/off, 1/0, ...) so it takes what a flag would;
+/// unset or empty is `None`.
+fn env_bool(name: &str, value: Option<&OsStr>) -> Result<Option<bool>, String> {
+    let Some(v) = value.filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    BoolishValueParser::new()
+        .parse_ref(&clap::Command::new("cbox"), None, v)
+        .map(Some)
+        .map_err(|_| format!("{name}={v:?} is not a boolean (1 or 0, yes or no)"))
+}
 
 /// `run` is the default subcommand, so `cbox ~/src/thing` works: clap's own
 /// pattern for it, run's arguments at the top level and a subcommand that may
@@ -130,6 +160,24 @@ struct RunArgs {
         default_value = "auto"
     )]
     devshell: Devshell,
+
+    /// Install Claude Code's LSP plugins for the language servers a session has
+    ///
+    /// Before each session starts, cbox adds the plugin marketplaces the image
+    /// names (Anthropic's and Astral's by default) and installs every LSP
+    /// plugin whose server is on the session's PATH, the devshell's included:
+    /// rust-analyzer, gopls, ty through uvx, and so on. Each server runs
+    /// beside the agent and takes memory from the box, rust-analyzer up to
+    /// several GiB on a big workspace. The first session waits up to 20s for
+    /// the marketplaces (longer while its devshell builds) and starts without
+    /// them if they don't come. CBOX_LSP=1 sets it for every box. [env:
+    /// CBOX_LSP=]
+    #[arg(long, overrides_with = "no_lsp")]
+    lsp: bool,
+
+    /// Don't install LSP plugins (the default; wins over CBOX_LSP)
+    #[arg(long, overrides_with = "lsp")]
+    no_lsp: bool,
 
     /// Pass host variable NAME into the box (repeatable)
     ///
@@ -249,6 +297,42 @@ mod tests {
             panic!("expected a run");
         };
         assert_eq!(a.mem, Some(16384));
+    }
+
+    #[test]
+    fn lsp_is_the_last_flag_then_cbox_lsp_then_off() {
+        let parse = |args: &[&str]| Cli::try_parse_from(args).map(Cli::into_cmd);
+        // CBOX_LSP is passed in, not read: what the tests run in can't decide.
+        for (env, args, want) in [
+            (None, &[][..], Ok(false)),
+            (None, &["--lsp"], Ok(true)),
+            (None, &["--no-lsp"], Ok(false)),
+            (None, &["--lsp", "--no-lsp"], Ok(false)),
+            (None, &["--no-lsp", "--lsp"], Ok(true)),
+            (Some("1"), &[], Ok(true)),
+            (Some("1"), &["--no-lsp"], Ok(false)),
+            (Some("1"), &["--lsp", "--no-lsp"], Ok(false)),
+            (Some("yes"), &[], Ok(true)),
+            (Some("0"), &[], Ok(false)),
+            (Some("0"), &["--lsp"], Ok(true)),
+            (Some("off"), &[], Ok(false)),
+            (Some(""), &[], Ok(false)),
+            (Some("maybe"), &["--no-lsp"], Ok(false)),
+        ] {
+            let argv: Vec<&str> = ["cbox"].iter().chain(args).copied().collect();
+            let Ok(Cmd::Run(a)) = parse(&argv) else {
+                panic!("expected a run for {args:?}");
+            };
+            assert_eq!(
+                a.lsp(env.map(OsStr::new)),
+                want,
+                "CBOX_LSP={env:?} {args:?}"
+            );
+        }
+        let Ok(Cmd::Run(a)) = parse(&["cbox"]) else {
+            panic!("expected a run");
+        };
+        assert!(a.lsp(Some(OsStr::new("maybe"))).is_err());
     }
 
     #[test]

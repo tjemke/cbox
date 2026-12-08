@@ -6,12 +6,16 @@
 //!
 //! 1. The variables cbox passed in (`--env`, the token), and CBOX_ID, the
 //!    box's id as `cbox ls` lists it, which the prompt starts with.
-//! 2. With `--devshell=auto` or `always`, the project's devshell. `auto`
+//! 2. With `--lsp`, the LSP plugins' marketplaces start downloading in the
+//!    background (see [`lsp`](crate::lsp)), while the rest is set up.
+//! 3. With `--devshell=auto` or `always`, the project's devshell. `auto`
 //!    fails open: a project with no devshell, or one that doesn't build,
 //!    gets a plain shell (to fix it from, in the second case). `always`
 //!    fails closed: no devshell, no session.
-//! 3. cbox.rust's target dir, for the rustc the devshell brought, if any.
-//! 4. With cbox.memoryGuard, Claude Code's tool memory cap, and a scope of
+//! 4. cbox.rust's target dir, for the rustc the devshell brought, if any.
+//! 5. With `--lsp`, the plugins for the servers now on PATH, once the
+//!    download is done or has had its time.
+//! 6. With cbox.memoryGuard, Claude Code's tool memory cap, and a scope of
 //!    the session's own under the agent's systemd user manager rather than
 //!    the ssh login's session scope, which root owns. Two things follow from
 //!    where it lands:
@@ -39,7 +43,7 @@ use anyhow::{Context, Result};
 use cbox_protocol::{read_env_file, Devshell};
 use serde::Deserialize;
 
-use crate::{cargo_target, devshell, setup};
+use crate::{cargo_target, devshell, lsp, setup};
 
 /// The variables cbox passed in; `setup` leaves them here, the agent's.
 const ENV: &str = "/run/cbox/env";
@@ -64,6 +68,8 @@ pub struct Config {
     pub memory_guard: Option<MemoryGuard>,
     /// cbox.rust.targetDir, when it's on.
     pub cargo_target: Option<CargoTarget>,
+    /// cbox.lsp, for sessions started with `cbox --lsp`.
+    pub lsp: Option<lsp::Config>,
 }
 
 #[derive(Deserialize)]
@@ -95,6 +101,12 @@ pub fn run(config: &Path, cmd: &[OsString]) -> Result<ExitCode> {
     }
     env::set_current_dir(WORK).with_context(|| format!("entering {WORK}"))?;
 
+    let plugins = config
+        .lsp
+        .as_ref()
+        .filter(|_| Path::new(setup::LSP).exists())
+        .and_then(lsp::start);
+
     if Path::new(devshell::DIR).is_dir() {
         if let Err(code) = enter_devshell(&config) {
             return Ok(code);
@@ -111,6 +123,10 @@ pub fn run(config: &Path, cmd: &[OsString]) -> Result<ExitCode> {
                 ),
             }
         }
+    }
+
+    if let Some(p) = plugins {
+        p.finish();
     }
 
     let mut wrap = Vec::new();
@@ -290,13 +306,14 @@ mod tests {
         let c: Config = serde_json::from_str(
             r#"{"bash": "/b", "nix": "/n", "system": "x86_64-linux",
                 "memoryGuard": {"systemdRun": "/s"},
-                "cargoTarget": {"root": "/work/.cbox/target", "retentionDays": null}}"#,
+                "cargoTarget": {"root": "/work/.cbox/target", "retentionDays": null},
+                "lsp": null}"#,
         )
         .unwrap();
         assert_eq!(c.cargo_target.unwrap().retention_days, None);
         assert!(serde_json::from_str::<Config>(
             r#"{"bash": "/b", "nix": "/n", "system": "s", "memoryGuard": null,
-                "cargoTarget": null, "extra": 1}"#
+                "cargoTarget": null, "lsp": null, "extra": 1}"#
         )
         .is_err());
     }

@@ -150,6 +150,34 @@ other box had the project open as it started. A host shell using one of these
 directories doesn't count. Deleting `.cbox/target` is always safe while no box
 is running on the project.
 
+`--lsp` gives Claude Code language servers for the session's languages. Before
+each session, cbox adds the plugin marketplaces in `cbox.lsp.marketplaces`
+(Anthropic's and Astral's) and installs every LSP plugin whose server is on the
+session's PATH, the devshell's included: rust-analyzer, gopls, pyright,
+typescript-language-server, ty through uvx and so on. The agent then gets the
+server's errors after each edit without asking, and an LSP tool for definitions,
+references and types. It only installs plugins; the servers come from the
+image or the devshell. `CBOX_LSP=1` sets it for every box, `--no-lsp` turns it
+off again for one.
+
+It costs memory: each server runs beside the agent, and rust-analyzer took
+800 MiB on a small workspace and takes several GiB on a big one. It also costs
+a little time. The marketplaces download, all at once, while the rest of the
+session is set up: about 6 s in a box's first session, which waits for them up
+to 20 s (`cbox.lsp.waitSeconds`), or as long as its devshell takes to build if
+that is longer. Past that it starts without the plugins, and the download
+carries on for the box's later sessions. A later session adds about half a
+second. A plugin installed after Claude Code has started does nothing for that
+session, which is why the session waits.
+
+Without `--lsp`, Claude Code no longer suggests these plugins, which it did in
+every box since each starts with a new `~/.claude.json`. rust-analyzer, whoever
+starts it, checks the project in a target dir of its own
+(`$CARGO_TARGET_DIR/rust-analyzer`, from a `rust-analyzer.toml` in the agent's
+`~/.config`), so it and the agent's builds don't wait for each other's lock.
+A marketplace's plugins run in the box as the agent, so list only ones you
+trust.
+
 [rtk](https://github.com/rtk-ai/rtk) is installed with its Claude Code hook,
 so Bash output (git, cargo, test runners, grep, …) is condensed before it
 reaches the agent's context. `rtk gain` inside the box shows the savings. The

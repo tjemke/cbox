@@ -8,6 +8,7 @@
 mod cargo_target;
 mod devshell;
 mod enter;
+mod lsp;
 mod persist_global;
 mod persist_project;
 mod setup;
@@ -70,6 +71,15 @@ enum Cmd {
     /// Report the environment and directory, for enter's devshell
     #[command(hide = true)]
     PrintEnv,
+    /// Add the LSP plugins' marketplaces and report their servers (run by
+    /// enter, in the background)
+    #[command(hide = true)]
+    LspPrepare {
+        #[arg(long)]
+        claude: PathBuf,
+        #[arg(last = true)]
+        marketplaces: Vec<String>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -92,6 +102,10 @@ fn main() -> ExitCode {
             Ok(())
         }
         Cmd::PrintEnv => devshell::print_env(),
+        Cmd::LspPrepare {
+            claude,
+            marketplaces,
+        } => lsp::prepare(&claude, &marketplaces),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

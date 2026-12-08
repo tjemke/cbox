@@ -11,7 +11,8 @@ What it covers: boot and the command's exit status and arguments, what
 `/run/cbox` holds for sshd and `cbox-enter` and with which modes, `--env`,
 `--git ro|rw`, `--devshell=always|auto` on a project without a devshell
 and `always|auto|never` on one with a devshell that builds and one that
-doesn't, cbox.memoryGuard's cap and scope, a
+doesn't, cbox.memoryGuard's cap and scope, `--lsp` and what every box
+seeds for it (no plugin suggestions, rust-analyzer's own target dir), `gh`, a
 second box on the same directory being told it shares it, and
 `persist.global` carrying a listed key to a later box and nothing unlisted,
 in a settings file only the agent can read, `cbox.persist.project` keeping

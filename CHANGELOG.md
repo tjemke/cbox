@@ -10,6 +10,12 @@ change what it does.
 
 ### Added
 
+- `--lsp` (or `CBOX_LSP=1`) installs Claude Code's LSP plugins for the
+  language servers each session has on PATH, the devshell's included, from
+  Anthropic's and Astral's marketplaces (`cbox.lsp.marketplaces`). The agent
+  then gets a server's errors after each edit and an LSP tool. Off by default,
+  since each server takes memory; a box's first session waits up to 20 s for
+  the download.
 - rust-analyzer checks the project in a target dir of its own
   (`$CARGO_TARGET_DIR/rust-analyzer`), so it and the agent's builds don't wait
   for each other's lock.

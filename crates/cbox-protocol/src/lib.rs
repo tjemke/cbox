@@ -88,6 +88,9 @@ pub struct Settings {
     pub shared: bool,
     /// The box's id, as `cbox ls` lists it and `cbox attach` takes it.
     pub id: String,
+    /// Install Claude Code's LSP plugins for the language servers each
+    /// session has on PATH (`cbox --lsp`).
+    pub lsp: bool,
 }
 
 impl Settings {
@@ -261,10 +264,11 @@ mod tests {
             devshell: Devshell::Always,
             shared: true,
             id: "proj-0a1b2c".into(),
+            lsp: true,
         };
         assert_eq!(
             String::from_utf8(s.encode()).unwrap(),
-            r#"{"git":"rw","lan":true,"devshell":"always","shared":true,"id":"proj-0a1b2c"}"#
+            r#"{"git":"rw","lan":true,"devshell":"always","shared":true,"id":"proj-0a1b2c","lsp":true}"#
         );
         assert_eq!(Settings::decode(&s.encode()).unwrap(), s);
         // Left out: the default. Unknown: ignored.
@@ -277,6 +281,7 @@ mod tests {
         );
         assert_eq!(Settings::default().git, GitMode::Ro);
         assert_eq!(Settings::default().devshell, Devshell::Never);
+        assert!(!Settings::default().lsp);
         assert!(Settings::decode(br#"{"git": "sideways"}"#).is_err());
     }
 
