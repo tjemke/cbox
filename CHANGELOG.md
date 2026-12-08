@@ -25,6 +25,7 @@ change what it does.
 
 ### Changed
 
+- Claude Code no longer asks in every box whether to install an LSP plugin.
 - cbox starts without `HOME` set, finding the home directory in the passwd
   entry instead of refusing.
 - Errors such as "/dev/kvm is not usable by ..." name the user cbox actually

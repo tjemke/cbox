@@ -531,6 +531,10 @@ in {
         argument = builtins.toJSON cfg.claudeCode.settings;
       };
       # Best effort: skips first-run onboarding and the /work trust prompt.
+      # Claude Code also suggests an LSP plugin when it opens a file one
+      # covers and the server is on PATH. Every box starts with a new
+      # ~/.claude.json, so it asked again in every box, whatever was answered
+      # in the last one.
       "/home/agent/.claude.json".f = {
         mode = "0600";
         user = "agent";
@@ -538,6 +542,7 @@ in {
         argument = builtins.toJSON {
           hasCompletedOnboarding = true;
           projects."/work".hasTrustDialogAccepted = true;
+          lspRecommendationDisabled = true;
         };
       };
     };
