@@ -21,6 +21,12 @@ change what it does.
 - The README shows how to fetch the token from a password manager only for
   `cbox run`, with a shell function on the host.
 
+### Fixed
+
+- A signal arriving just as a child exited could be forwarded to whatever
+  process took over its pid. Child processes are now handled with duct, which
+  waits without releasing the pid.
+
 ### Internal
 
 - `unsafe` code is forbidden in the workspace, so a new block fails the build.

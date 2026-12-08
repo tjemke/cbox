@@ -9,7 +9,7 @@ use anyhow::Result;
 use cbox_persist_global::Given;
 use cbox_protocol::SSH_DEST;
 
-use crate::proc::interrupted;
+use crate::proc::{interrupted, running};
 use crate::session::{self, Session};
 use crate::ssh;
 
@@ -19,17 +19,13 @@ pub fn hand_over(run: &Path) -> Result<Given> {
 
 /// Once the session has ended, while the box is still up to be asked.
 pub fn take_back(sess: &mut Session, given: Given) {
-    let running = sess
-        .qemu
-        .as_mut()
-        .is_some_and(|q| matches!(q.try_wait(), Ok(None)));
-    if !running || interrupted() {
+    let up = sess.qemu.as_ref().is_some_and(running);
+    if !up || interrupted() {
         return;
     }
     let Ok(store) = store() else { return };
     cbox_persist_global::take_back(&store, given, |path| {
-        let mut cat = ssh::ssh_box(&sess.run).ok()?;
-        cat.args([SSH_DEST, "--", "cat", path]);
+        let cat = ssh::ssh_box(&sess.run, [SSH_DEST, "--", "cat", path]).ok()?;
         cbox_persist_global::read_capped(cat, Duration::from_secs(10))
     });
 }

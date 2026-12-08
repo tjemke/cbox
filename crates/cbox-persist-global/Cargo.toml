@@ -8,6 +8,8 @@ description = "cbox's `persist-global` feature: Claude Code settings carried fro
 [dependencies]
 anyhow.workspace = true
 cbox-protocol = { path = "../cbox-protocol" }
+duct.workspace = true
+os_pipe.workspace = true
 serde_json.workspace = true
 
 [lints]

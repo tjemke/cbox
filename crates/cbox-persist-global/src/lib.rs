@@ -20,13 +20,13 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{env, fs, thread};
 
 use anyhow::{Context, Result};
 use cbox_protocol::persist_global::{self, Handover};
 use cbox_protocol::GUEST_HOME;
+use duct::Expression;
 use serde_json::{Map, Value};
 
 /// The files keys are kept from: their name in `persist-global.json` and in
@@ -208,44 +208,38 @@ fn write_store(path: &Path, stored: &Map<String, Value>) -> Result<()> {
 /// files, and everything about that file is up to the agent, down to whether
 /// `cat` ever finishes (a FIFO in its place), so the read is capped in both
 /// size and time.
-pub fn read_capped(mut cmd: Command, limit: Duration) -> Option<Vec<u8>> {
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+pub fn read_capped(cmd: Expression, limit: Duration) -> Option<Vec<u8>> {
+    let (out, into) = os_pipe::pipe().ok()?;
+    // The expression, and with it our copy of the pipe's write end, goes
+    // once the child has its own: the read below ends when the child's does.
+    let child = cmd
+        .stdin_null()
+        .stdout_file(into)
+        .stderr_null()
+        .unchecked()
+        .start()
         .ok()?;
-    let out = child.stdout.take()?;
     let reader = thread::spawn(move || {
         let mut buf = Vec::new();
         out.take(MAX_FILE + 1).read_to_end(&mut buf).map(|_| buf)
     });
-    let ok = wait_bounded(&mut child, limit).is_some_and(|s| s.success());
+    let ok = match child.wait_timeout(limit) {
+        Ok(Some(done)) => done.status.success(),
+        _ => {
+            let _ = child.kill();
+            let _ = child.wait();
+            false
+        }
+    };
     let buf = reader.join().ok()?.ok()?;
     (ok && buf.len() as u64 <= MAX_FILE).then_some(buf)
-}
-
-/// Wait up to `limit`, then kill; the exit status if it got to exit. cbox's
-/// own `proc::wait_bounded`, which this crate can't reach.
-fn wait_bounded(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
-    let deadline = Instant::now() + limit;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(50)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::time::Instant;
 
     fn names(ks: &[&str]) -> Vec<String> {
         ks.iter().map(|k| k.to_string()).collect()
@@ -329,11 +323,8 @@ mod tests {
 
     #[test]
     fn reads_out_of_a_box_are_capped() {
-        let sh = |script: &str| {
-            let mut c = Command::new("sh");
-            c.args(["-c", script]);
-            read_capped(c, Duration::from_secs(2))
-        };
+        let sh =
+            |script: &str| read_capped(duct::cmd("sh", ["-c", script]), Duration::from_secs(2));
         assert_eq!(sh("printf '{}'"), Some(b"{}".to_vec()));
         assert_eq!(sh("printf '{}'; exit 1"), None);
         assert_eq!(sh(&format!("head -c {} /dev/zero", MAX_FILE + 1)), None);

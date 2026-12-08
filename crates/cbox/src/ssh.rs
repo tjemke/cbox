@@ -5,11 +5,12 @@
 //! project path or an argument containing a quote from being read as anything
 //! but a literal.
 
+use std::ffi::OsString;
 use std::path::Path;
-use std::process::Command;
 
 use anyhow::Result;
 use cbox_protocol::{quote, GUEST_ENTER, SSH_DEST};
+use duct::Expression;
 
 use crate::session;
 use crate::sys::opt;
@@ -38,54 +39,53 @@ fn remote_cmd(cmd: &[String]) -> String {
 }
 
 /// The one way into a box: ssh over vsock, pinned host key, session key only,
-/// and nothing from the user's ssh config, known_hosts or agent.
-pub fn ssh_box(dir: &Path) -> Result<Command> {
+/// and nothing from the user's ssh config, known_hosts or agent; then `args`.
+pub fn ssh_box<I, A>(dir: &Path, args: I) -> Result<Expression>
+where
+    I: IntoIterator<Item = A>,
+    A: Into<OsString>,
+{
     let cid = session::cid(dir)?;
-    let mut c = Command::new("ssh");
-    c.arg("-F")
-        .arg("/dev/null")
-        .arg("-i")
-        .arg(dir.join("client"))
-        .args(["-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none"])
-        .arg("-o")
-        .arg(opt("UserKnownHostsFile=", dir.join("known_hosts")))
-        .args(["-o", "GlobalKnownHostsFile=/dev/null"])
-        .args(["-o", "HostKeyAlias=cbox", "-o", "StrictHostKeyChecking=yes"])
-        .arg("-o")
-        .arg(format!("ProxyCommand=socat - VSOCK-CONNECT:{cid}:22"))
-        .args([
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=5",
-            "-o",
-            "LogLevel=ERROR",
-        ])
-        .arg("-o")
-        .arg(format!("ServerAliveInterval={ALIVE_INTERVAL_S}"))
-        .arg("-o")
-        .arg(format!("ServerAliveCountMax={ALIVE_COUNT_MAX}"));
-    Ok(c)
+    let mut all: Vec<OsString> = vec!["-F".into(), "/dev/null".into(), "-i".into()];
+    all.push(dir.join("client").into());
+    for o in [
+        "IdentitiesOnly=yes".into(),
+        "IdentityAgent=none".into(),
+        opt("UserKnownHostsFile=", dir.join("known_hosts")),
+        "GlobalKnownHostsFile=/dev/null".into(),
+        "HostKeyAlias=cbox".into(),
+        "StrictHostKeyChecking=yes".into(),
+        format!("ProxyCommand=socat - VSOCK-CONNECT:{cid}:22").into(),
+        "BatchMode=yes".into(),
+        "ConnectTimeout=5".into(),
+        "LogLevel=ERROR".into(),
+        format!("ServerAliveInterval={ALIVE_INTERVAL_S}").into(),
+        format!("ServerAliveCountMax={ALIVE_COUNT_MAX}").into(),
+    ] {
+        all.push("-o".into());
+        all.push(o);
+    }
+    all.extend(args.into_iter().map(Into::into));
+    Ok(duct::cmd("ssh", all))
 }
 
 /// Whether the guest's sshd answers right now: a fresh connection that runs
 /// `true`. Bounded by ConnectTimeout for the connection, and by `limit`
 /// overall, for a guest that accepts the connection and then stalls.
 pub fn answers(dir: &Path, limit: std::time::Duration) -> bool {
-    let Ok(mut c) = ssh_box(dir) else {
+    let Ok(ssh) = ssh_box(dir, [SSH_DEST, "--", "true"]) else {
         return false;
     };
-    let Ok(mut child) = c
-        .args([SSH_DEST, "--", "true"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
+    let Ok(child) = ssh
+        .stdin_null()
+        .stdout_null()
+        .stderr_null()
+        .unchecked()
+        .start()
     else {
         return false;
     };
-    crate::proc::wait_bounded(&mut child, limit);
-    matches!(child.try_wait(), Ok(Some(s)) if s.success())
+    crate::proc::wait_bounded(&child, limit).is_some_and(|s| s.success())
 }
 
 /// An interactive session running CMD, or a login shell when CMD is empty.
@@ -93,10 +93,8 @@ pub fn answers(dir: &Path, limit: std::time::Duration) -> bool {
 /// The bare `--` is consumed by ssh itself: once it has taken the destination
 /// it restarts option parsing, so `--` ends the options rather than becoming
 /// the first word of the remote command.
-pub fn interactive(dir: &Path, cmd: &[String]) -> Result<Command> {
-    let mut ssh = ssh_box(dir)?;
-    ssh.arg("-t").arg(SSH_DEST).arg("--").arg(remote_cmd(cmd));
-    Ok(ssh)
+pub fn interactive(dir: &Path, cmd: &[String]) -> Result<Expression> {
+    ssh_box(dir, ["-t", SSH_DEST, "--", &remote_cmd(cmd)])
 }
 
 #[cfg(test)]

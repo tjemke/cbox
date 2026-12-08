@@ -3,6 +3,7 @@
 //! `cbox run`, which creates one, is in [`crate::boot`] — it is most of the
 //! program and has nothing in common with these beyond the session directory.
 
+use std::ffi::OsString;
 use std::io::Write;
 use std::process::{Command, ExitCode, Stdio};
 use std::{fs, io};
@@ -17,10 +18,8 @@ use crate::sys::{alive, urandom};
 
 pub fn attach(id: Option<String>, cmd: Vec<String>) -> Result<ExitCode> {
     let dir = session::pick_session(id.as_deref())?;
-    let mut ssh = ssh::interactive(&dir, &cmd)?;
-    Ok(exit_code(wait_foreground(
-        ssh.spawn().context("starting ssh")?,
-    )?))
+    let ssh = ssh::interactive(&dir, &cmd)?;
+    Ok(exit_code(wait_foreground(&ssh, "ssh")?))
 }
 
 pub fn view(id: Option<String>) -> Result<ExitCode> {
@@ -33,15 +32,22 @@ pub fn view(id: Option<String>) -> Result<ExitCode> {
     let mut up = false;
     for _ in 0..5 {
         port = u16::from_ne_bytes(urandom::<2>()?) % 20000 + 40000;
-        up = ssh::ssh_box(&dir)?
-            .args(["-f", "-N", "-M", "-S"])
-            .arg(&ctl)
-            .args(["-o", "ExitOnForwardFailure=yes"])
-            .arg("-L")
-            .arg(format!("127.0.0.1:{port}:127.0.0.1:{VNC_PORT}"))
-            .arg(SSH_DEST)
-            .status()
-            .is_ok_and(|s| s.success());
+        let tunnel: Vec<OsString> = vec![
+            "-f".into(),
+            "-N".into(),
+            "-M".into(),
+            "-S".into(),
+            ctl.clone().into(),
+            "-o".into(),
+            "ExitOnForwardFailure=yes".into(),
+            "-L".into(),
+            format!("127.0.0.1:{port}:127.0.0.1:{VNC_PORT}").into(),
+            SSH_DEST.into(),
+        ];
+        up = ssh::ssh_box(&dir, tunnel)?
+            .unchecked()
+            .run()
+            .is_ok_and(|out| out.status.success());
         if up {
             break;
         }
@@ -50,11 +56,8 @@ pub fn view(id: Option<String>) -> Result<ExitCode> {
         bail!("could not set up the VNC tunnel");
     }
 
-    let viewer = Command::new("vncviewer")
-        .arg(format!("127.0.0.1::{port}"))
-        .spawn()
-        .context("starting vncviewer")?;
-    let status = wait_foreground(viewer);
+    let viewer = duct::cmd("vncviewer", [format!("127.0.0.1::{port}")]);
+    let status = wait_foreground(&viewer, "vncviewer");
 
     // Tear the tunnel down even if the viewer died badly.
     let _ = Command::new("ssh")

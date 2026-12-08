@@ -12,13 +12,13 @@
 use std::ffi::OsStr;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use std::{env, fs};
 
 use anyhow::{anyhow, bail, Context, Result};
+use duct::Handle;
 
-use crate::proc::{terminate, wait_bounded};
+use crate::proc::{running, terminate, wait_bounded};
 use crate::sys::{alive, urandom};
 
 // ------------------------------------------------------------------- the roots
@@ -103,9 +103,9 @@ pub fn read_pid(path: &Path) -> Option<i32> {
 /// a boot tears down exactly what had come up by then.
 pub struct Session {
     pub run: PathBuf,
-    pub fsd: Option<Child>,
-    pub net: Option<Child>,
-    pub qemu: Option<Child>,
+    pub fsd: Option<Handle>,
+    pub net: Option<Handle>,
+    pub qemu: Option<Handle>,
     disk: PathBuf,
     runner: PathBuf,
     keep: bool,
@@ -155,7 +155,8 @@ impl Session {
     /// Record QEMU's pid so `ls`, `stop` and `gc` can find this box from
     /// another process.
     pub fn record_qemu_pid(&self) -> Result<()> {
-        let pid = self.qemu.as_ref().expect("qemu was spawned").id();
+        let pids = self.qemu.as_ref().expect("qemu was spawned").pids();
+        let pid = pids.first().context("the VM has no pid")?;
         fs::write(self.run.join("qemu.pid"), format!("{pid}\n"))?;
         Ok(())
     }
@@ -192,17 +193,21 @@ pub fn show_logs(run: &Path, logs: &[&str]) {
 /// The bash original's `trap cleanup EXIT`.
 impl Drop for Session {
     fn drop(&mut self) {
-        if let Some(mut qemu) = self.qemu.take() {
-            if matches!(qemu.try_wait(), Ok(None)) {
+        if let Some(qemu) = self.qemu.take() {
+            if running(&qemu) {
                 // Ask the guest to shut down; killing QEMU is the backstop.
-                if let Ok(mut shutdown) = Command::new(self.runner.join("bin/microvm-shutdown"))
-                    .current_dir(&self.run)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
+                if let Ok(shutdown) = duct::cmd(
+                    self.runner.join("bin/microvm-shutdown"),
+                    Vec::<String>::new(),
+                )
+                .dir(&self.run)
+                .stdin_null()
+                .stdout_null()
+                .stderr_null()
+                .unchecked()
+                .start()
                 {
-                    wait_bounded(&mut shutdown, Duration::from_secs(20));
+                    wait_bounded(&shutdown, Duration::from_secs(20));
                 }
                 terminate(qemu, Duration::from_secs(5));
             } else {

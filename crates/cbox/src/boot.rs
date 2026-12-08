@@ -5,21 +5,23 @@
 //! sockets immediately; `cred/` has to be written before that, because QEMU
 //! reads those files into fw_cfg as it boots.
 
+use std::ffi::OsString;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode, Stdio};
+use std::process::ExitCode;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use anyhow::{bail, Context, Result};
 use cbox_protocol::{GitMode, READY, SSH_DEST};
+use duct::Handle;
 use jiff::civil::Date;
 use jiff::Zoned;
 use nix::unistd::AccessFlags;
 
-use crate::proc::{exit_code, interrupted, spawn_logged, wait_foreground};
+use crate::proc::{exit_code, interrupted, running, spawn_logged, wait_foreground};
 use crate::session::{self, Session};
 use crate::sys::{accessible, opt, readable, uid_gid, whoami};
 use crate::{cred, size, ssh, RunArgs};
@@ -72,22 +74,21 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
     cred::write_runtime_args(&sess.run)?;
 
     start_helpers(&mut sess, &dir)?;
-    let mut qemu = Command::new(runner.join("bin/microvm-run"));
-    size::apply(&mut qemu, a.cpus, a.mem);
+    let qemu = duct::cmd(runner.join("bin/microvm-run"), Vec::<String>::new()).dir(&sess.run);
     sess.qemu = Some(spawn_logged(
-        qemu.current_dir(&sess.run),
+        size::apply(qemu, a.cpus, a.mem),
         &sess.run.join("console.log"),
+        "the VM",
     )?);
     sess.record_qemu_pid()?;
 
     eprintln!("cbox: booting {id}");
-    wait_until_ready(&sess.run, sess.qemu.as_mut().expect("just spawned"))?;
+    wait_until_ready(&sess.run, sess.qemu.as_ref().expect("just spawned"))?;
     cred::discard(&sess.run); // QEMU read the fw_cfg files at startup
 
-    let mut ssh = ssh::interactive(&sess.run, &a.cmd)?;
-    let status = wait_foreground(ssh.spawn().context("starting ssh")?)?;
+    let status = wait_foreground(&ssh::interactive(&sess.run, &a.cmd)?, "ssh")?;
     if status.code() == Some(255) && !interrupted() {
-        explain_lost_box(&sess.run, sess.qemu.as_mut().expect("just spawned"));
+        explain_lost_box(&sess.run, sess.qemu.as_ref().expect("just spawned"));
     }
     #[cfg(feature = "persist-global")]
     crate::persist_global::take_back(&mut sess, given);
@@ -101,9 +102,12 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
 /// what happened, and show the console before the session directory, and the
 /// console log with it, is deleted. ssh's own "Timeout, server not responding"
 /// is logged at INFO, below the LogLevel=ERROR cbox runs it with.
-fn explain_lost_box(run: &Path, qemu: &mut Child) {
-    if let Ok(Some(st)) = qemu.try_wait() {
-        eprintln!("cbox: the VM exited while the session was running ({st}).");
+fn explain_lost_box(run: &Path, qemu: &Handle) {
+    if let Ok(Some(out)) = qemu.try_wait() {
+        eprintln!(
+            "cbox: the VM exited while the session was running ({}).",
+            out.status
+        );
     } else if ssh::answers(run, Duration::from_secs(10)) {
         return;
     } else {
@@ -240,16 +244,20 @@ fn start_helpers(sess: &mut Session, dir: &Path) -> Result<()> {
     // Default --sandbox=namespace: virtiofsd pivot_roots into $dir, which is
     // what stops symlink escapes (--sandbox=none would not).
     let (uid, gid) = uid_gid();
+    let fsd: Vec<OsString> = vec![
+        opt("--socket-path=", sess.run.join("work.sock")),
+        opt("--shared-dir=", dir),
+        "--sandbox=namespace".into(),
+        "--cache=auto".into(),
+        format!("--translate-uid=squash-guest:0:{uid}:4294967295").into(),
+        format!("--translate-uid=host:{uid}:1000:1").into(),
+        format!("--translate-gid=squash-guest:0:{gid}:4294967295").into(),
+        format!("--translate-gid=host:{gid}:100:1").into(),
+    ];
     sess.fsd = Some(spawn_logged(
-        Command::new("virtiofsd")
-            .arg(opt("--socket-path=", sess.run.join("work.sock")))
-            .arg(opt("--shared-dir=", dir))
-            .args(["--sandbox=namespace", "--cache=auto"])
-            .arg(format!("--translate-uid=squash-guest:0:{uid}:4294967295"))
-            .arg(format!("--translate-uid=host:{uid}:1000:1"))
-            .arg(format!("--translate-gid=squash-guest:0:{gid}:4294967295"))
-            .arg(format!("--translate-gid=host:{gid}:100:1")),
+        duct::cmd("virtiofsd", fsd),
         &sess.run.join("virtiofsd.log"),
+        "virtiofsd",
     )?);
 
     // No inbound forwards (passt's default), no host-loopback mapping, IPv4 only.
@@ -262,43 +270,47 @@ fn start_helpers(sess: &mut Session, dir: &Path) -> Result<()> {
     // --search none keeps the host's internal search domains out of the box.
     // Not --quiet: passt's startup config goes to passt.log, which is cheap and
     // the only record of what the box's network actually looked like.
+    let net: Vec<OsString> = vec![
+        "--foreground".into(),
+        "--one-off".into(),
+        "--ipv4-only".into(),
+        "--socket".into(),
+        sess.run.join("passt.sock").into(),
+        "--no-map-gw".into(),
+        "--dns-forward".into(),
+        "169.254.1.1".into(),
+        "--search".into(),
+        "none".into(),
+    ];
     sess.net = Some(spawn_logged(
-        Command::new("passt")
-            .args(["--foreground", "--one-off", "--ipv4-only", "--socket"])
-            .arg(sess.run.join("passt.sock"))
-            .args([
-                "--no-map-gw",
-                "--dns-forward",
-                "169.254.1.1",
-                "--search",
-                "none",
-            ]),
+        duct::cmd("passt", net),
         &sess.run.join("passt.log"),
+        "passt",
     )?);
 
     wait_for_socket(
         &sess.run,
         "work.sock",
-        sess.fsd.as_mut().expect("just spawned"),
+        sess.fsd.as_ref().expect("just spawned"),
         "virtiofsd",
     )?;
     wait_for_socket(
         &sess.run,
         "passt.sock",
-        sess.net.as_mut().expect("just spawned"),
+        sess.net.as_ref().expect("just spawned"),
         "passt",
     )
 }
 
 /// Poll for a helper's socket, giving up early if the helper itself dies.
-fn wait_for_socket(run: &Path, sock: &str, child: &mut Child, name: &str) -> Result<()> {
+fn wait_for_socket(run: &Path, sock: &str, child: &Handle, name: &str) -> Result<()> {
     let log = format!("{name}.log");
     let path = run.join(sock);
     for _ in 0..200 {
         if fs::metadata(&path).is_ok_and(|m| m.file_type().is_socket()) {
             return Ok(());
         }
-        if !matches!(child.try_wait(), Ok(None)) {
+        if !running(child) {
             return Err(session::fail(
                 run,
                 &format!("{name} exited during startup"),
@@ -320,23 +332,23 @@ fn wait_for_socket(run: &Path, sock: &str, child: &mut Child, name: &str) -> Res
 /// Poll until the guest's `cbox-setup` has touched /run/cbox/ready. That unit
 /// fails closed, so waiting for the file is also how we learn the session's
 /// settings were applied — not merely that something booted.
-fn wait_until_ready(run: &Path, qemu: &mut Child) -> Result<()> {
+fn wait_until_ready(run: &Path, qemu: &Handle) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(180);
     loop {
-        let ready = ssh::ssh_box(run)?
-            .args([SSH_DEST, "--", "test", "-e", READY])
-            .stdin(Stdio::null()) // else it eats keystrokes meant for the shell to come
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
+        let ready = ssh::ssh_box(run, [SSH_DEST, "--", "test", "-e", READY])?
+            .stdin_null() // else it eats keystrokes meant for the shell to come
+            .stdout_null()
+            .stderr_null()
+            .unchecked()
+            .run()
+            .is_ok_and(|out| out.status.success());
         if ready {
             return Ok(());
         }
         if interrupted() {
             bail!("interrupted");
         }
-        if !matches!(qemu.try_wait(), Ok(None)) {
+        if !running(qemu) {
             return Err(session::fail(
                 run,
                 "the VM exited during boot",

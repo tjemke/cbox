@@ -4,7 +4,7 @@
 //! makes its `-smp`, `-m` and memory-backend size read these variables, falling
 //! back to the image's `microvm.vcpu` and `microvm.mem` when they are unset.
 
-use std::process::Command;
+use duct::Expression;
 
 /// What the runner reads. Not the user-facing CBOX_CPUS/CBOX_MEM: those go
 /// through the parsers below first, and these are always set or cleared by
@@ -17,13 +17,14 @@ const MEM_VAR: &str = "CBOX_RUNNER_MEM_MIB";
 const MIN_MEM_MIB: u32 = 1024;
 
 /// Size the runner `cmd` will start. `None` leaves the image's default.
-pub fn apply(cmd: &mut Command, cpus: Option<u32>, mem_mib: Option<u32>) {
+pub fn apply(mut runner: Expression, cpus: Option<u32>, mem_mib: Option<u32>) -> Expression {
     for (var, value) in [(VCPUS_VAR, cpus), (MEM_VAR, mem_mib)] {
-        match value {
-            Some(v) => cmd.env(var, v.to_string()),
-            None => cmd.env_remove(var),
+        runner = match value {
+            Some(v) => runner.env(var, v.to_string()),
+            None => runner.env_remove(var),
         };
     }
+    runner
 }
 
 pub fn parse_cpus(s: &str) -> Result<u32, String> {
@@ -115,10 +116,11 @@ mod tests {
 
     #[test]
     fn unset_sizes_are_cleared_not_inherited() {
-        let mut cmd = Command::new("true");
-        apply(&mut cmd, Some(8), None);
-        let envs: Vec<_> = cmd.get_envs().collect();
-        assert!(envs.contains(&(VCPUS_VAR.as_ref(), Some("8".as_ref()))));
-        assert!(envs.contains(&(MEM_VAR.as_ref(), None)));
+        let script = format!("printf '%s|%s' \"${{{VCPUS_VAR}-unset}}\" \"${{{MEM_VAR}-unset}}\"");
+        // As if cbox had been started with it set: in duct the innermost
+        // setting wins, so what apply clears stays cleared.
+        let sh = duct::cmd("sh", ["-c", &script]);
+        let inherited = apply(sh, Some(8), None).env(MEM_VAR, "4096");
+        assert_eq!(inherited.read().unwrap(), "8|unset");
     }
 }
