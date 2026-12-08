@@ -21,6 +21,11 @@ change what it does.
 - The README shows how to fetch the token from a password manager only for
   `cbox run`, with a shell function on the host.
 
+### Changed
+
+- `cbox --help` shows both forms of usage, `cbox [OPTIONS] [DIR] [-- CMD...]`
+  and `cbox <COMMAND>`; clap itself now makes `run` the default subcommand.
+
 ### Fixed
 
 - A signal arriving just as a child exited could be forwarded to whatever

@@ -26,26 +26,36 @@ mod size;
 mod ssh;
 mod sys;
 
-use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use cbox_protocol::{Devshell, GitMode};
 use clap::{Args, Parser, Subcommand};
 
-const SUBCOMMANDS: &[&str] = &["run", "attach", "view", "ls", "stop", "gc", "help"];
-
+/// `run` is the default subcommand, so `cbox ~/src/thing` works: clap's own
+/// pattern for it, run's arguments at the top level and a subcommand that may
+/// be left out, but not both at once.
 #[derive(Parser)]
 #[command(
     name = "cbox",
     version,
     about = "A fresh NixOS microVM per session, with one host directory at /work",
     after_help = "`run` is the default: `cbox [options] [DIR] [-- CMD...]`.\n\
-                  A project directory named like a subcommand needs `cbox run DIR`."
+                  A project directory named like a subcommand needs `cbox run DIR`.",
+    args_conflicts_with_subcommands = true
 )]
 struct Cli {
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
+    #[command(flatten)]
+    run: RunArgs,
+}
+
+impl Cli {
+    /// The subcommand, `run` when none was given.
+    fn into_cmd(self) -> Cmd {
+        self.cmd.unwrap_or(Cmd::Run(self.run))
+    }
 }
 
 #[derive(Subcommand)]
@@ -154,20 +164,6 @@ struct RunArgs {
     cmd: Vec<String>,
 }
 
-/// `run` is the default subcommand, so `cbox ~/src/thing` works. Only the
-/// first argument is inspected, which is what makes the "a project directory
-/// named like a subcommand needs `cbox run DIR`" caveat true.
-fn argv_with_default_subcommand() -> Vec<OsString> {
-    let mut argv: Vec<OsString> = std::env::args_os().collect();
-    let dispatches = argv.get(1).and_then(|a| a.to_str()).is_some_and(|a| {
-        SUBCOMMANDS.contains(&a) || matches!(a, "-h" | "--help" | "-V" | "--version")
-    });
-    if !dispatches {
-        argv.insert(1, "run".into());
-    }
-    argv
-}
-
 fn main() -> ExitCode {
     sys::set_private_umask();
     if let Err(e) = proc::watch_signals() {
@@ -175,7 +171,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let result = match Cli::parse_from(argv_with_default_subcommand()).cmd {
+    let result = match Cli::parse().into_cmd() {
         Cmd::Run(a) => boot::run(a),
         Cmd::Attach { id, cmd } => commands::attach(id, cmd),
         Cmd::View { id } => commands::view(id),
@@ -206,18 +202,23 @@ mod tests {
 
     #[test]
     fn run_is_the_default_subcommand() {
-        let parse = |args: &[&str]| Cli::try_parse_from(args).map(|c| c.cmd);
+        let parse = |args: &[&str]| Cli::try_parse_from(args).map(Cli::into_cmd);
         assert!(matches!(parse(&["cbox", "run"]), Ok(Cmd::Run(_))));
+        assert!(matches!(parse(&["cbox"]), Ok(Cmd::Run(_))));
         assert!(matches!(parse(&["cbox", "ls"]), Ok(Cmd::Ls)));
 
-        // What argv_with_default_subcommand() produces for `cbox ~/src/thing`.
-        let Ok(Cmd::Run(a)) = parse(&["cbox", "run", "/src/thing", "--", "claude", "-p"]) else {
-            panic!("expected a run");
-        };
-        assert_eq!(a.dir.as_deref(), Some(Path::new("/src/thing")));
-        assert_eq!(a.cmd, ["claude", "-p"]);
-        assert_eq!(a.git, GitMode::Ro);
-        assert!(!a.yes);
+        for argv in [
+            &["cbox", "/src/thing", "--", "claude", "-p"][..],
+            &["cbox", "run", "/src/thing", "--", "claude", "-p"],
+        ] {
+            let Ok(Cmd::Run(a)) = parse(argv) else {
+                panic!("expected a run for {argv:?}");
+            };
+            assert_eq!(a.dir.as_deref(), Some(Path::new("/src/thing")));
+            assert_eq!(a.cmd, ["claude", "-p"]);
+            assert_eq!(a.git, GitMode::Ro);
+            assert!(!a.yes);
+        }
 
         // --devshell takes its value only after `=`, so the directory after it
         // stays the directory. Not checked without the flag: CBOX_DEVSHELL in
@@ -251,22 +252,25 @@ mod tests {
     }
 
     #[test]
-    fn every_subcommand_is_listed_for_the_argv_fixup() {
-        // A name clap knows but SUBCOMMANDS doesn't would be silently treated
-        // as a project directory.
-        let known: Vec<String> = Cli::command()
-            .get_subcommands()
-            .map(|s| s.get_name().to_string())
-            .collect();
-        for name in &known {
-            assert!(
-                SUBCOMMANDS.contains(&name.as_str()),
-                "{name} is missing from SUBCOMMANDS"
-            );
-        }
-        // clap generates `help` itself, so it never appears in get_subcommands()
-        // — but `cbox help` still has to dispatch rather than be read as a path.
-        assert!(SUBCOMMANDS.contains(&"help"));
-        assert_eq!(known.len() + 1, SUBCOMMANDS.len());
+    fn a_subcommand_only_where_run_could_not_be() {
+        let parse = |args: &[&str]| Cli::try_parse_from(args).map(Cli::into_cmd);
+        // A subcommand's name first is the subcommand; anywhere else, with
+        // run's options before it, it is the directory.
+        assert!(matches!(
+            parse(&["cbox", "attach", "abc"]),
+            Ok(Cmd::Attach { .. })
+        ));
+        let Ok(Cmd::Run(a)) = parse(&["cbox", "--mem", "1G", "ls"]) else {
+            panic!("expected a run");
+        };
+        assert_eq!(a.dir.as_deref(), Some(Path::new("ls")));
+        let Ok(Cmd::Run(a)) = parse(&["cbox", "run", "ls"]) else {
+            panic!("expected a run");
+        };
+        assert_eq!(a.dir.as_deref(), Some(Path::new("ls")));
+        // Run's options and a subcommand don't mix.
+        assert!(parse(&["cbox", "ls", "--mem", "1G"]).is_err());
+        assert!(parse(&["cbox", "ls", "extra"]).is_err());
+        Cli::command().debug_assert();
     }
 }
