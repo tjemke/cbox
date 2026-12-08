@@ -83,7 +83,8 @@ mod tests {
 
     #[test]
     fn merges_listed_files_only_one_level_deep() {
-        let home = std::env::temp_dir().join(format!("cbox-guest-test-{}", std::process::id()));
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().to_path_buf();
         fs::create_dir_all(home.join(".claude")).unwrap();
         let settings = home.join(persist_global::SETTINGS);
         fs::write(
@@ -123,7 +124,5 @@ mod tests {
         fs::write(&settings, b"[1]").unwrap();
         assert!(apply(&home, &h).is_err());
         assert_eq!(fs::read(&settings).unwrap(), b"[1]");
-
-        fs::remove_dir_all(&home).unwrap();
     }
 }

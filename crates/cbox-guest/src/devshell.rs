@@ -211,8 +211,8 @@ mod tests {
     /// what it doesn't export doesn't, and its output stays out of the report.
     #[test]
     fn sourcing_keeps_what_an_exec_would() {
-        let dir = std::env::temp_dir().join(format!("cbox-guest-devshell-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         fs::create_dir_all(dir.join("sub")).unwrap();
         let env_sh = dir.join("env.sh");
         fs::write(
@@ -242,6 +242,5 @@ mod tests {
 
         fs::write(&env_sh, "exit 3\n").unwrap();
         assert!(source(bash, &env_sh, &printer).is_err());
-        fs::remove_dir_all(&dir).unwrap();
     }
 }

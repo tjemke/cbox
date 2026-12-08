@@ -267,8 +267,8 @@ mod tests {
 
     #[test]
     fn entries_are_read_by_name() {
-        let dir = std::env::temp_dir().join(format!("cbox-guest-setup-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         let entries = Entries { dir: dir.clone() };
 
         // No settings entry: the strictest defaults.
@@ -289,13 +289,12 @@ mod tests {
 
         fs::write(dir.join(cred::SETTINGS).join("raw"), b"{").unwrap();
         assert!(entries.settings().is_err());
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn written_files_take_their_mode_whatever_was_there() {
-        let dir = std::env::temp_dir().join(format!("cbox-guest-write-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         let f = dir.join("f");
         fs::write(&f, b"old and longer").unwrap();
         fs::set_permissions(&f, fs::Permissions::from_mode(0o666)).unwrap();
@@ -305,6 +304,5 @@ mod tests {
             fs::metadata(&f).unwrap().permissions().mode() & 0o777,
             0o400
         );
-        fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -341,8 +341,8 @@ mod tests {
 
     #[test]
     fn sharing_finds_live_and_starting_boxes_on_the_same_tree() {
-        let root = env::temp_dir().join(format!("cbox-sharing-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_path_buf();
         let mk = |id: &str, project: &str, pid: Option<i32>| {
             let d = root.join(id);
             fs::create_dir_all(&d).unwrap();
@@ -360,7 +360,6 @@ mod tests {
         mk("dead", "/src/p", Some(i32::MAX));
         mk("elsewhere", "/src/q", Some(me));
         let found = sharing(&root, &own, Path::new("/src/p"));
-        fs::remove_dir_all(&root).unwrap();
         assert_eq!(found, ["inside", "live", "starting"]);
     }
 

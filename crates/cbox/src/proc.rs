@@ -148,8 +148,8 @@ mod tests {
 
     #[test]
     fn terminate_lets_sigterm_do_its_work_first() {
-        let d = std::env::temp_dir().join(format!("cbox-proc-term-{}", std::process::id()));
-        let _ = std::fs::remove_file(&d);
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path().join("termed");
         let child = sh(&format!(
             "trap 'touch {}; exit 0' TERM; sleep 30 & wait",
             d.display()
@@ -157,7 +157,6 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200)); // the trap is set
         terminate(child, Duration::from_secs(5));
         assert!(d.exists(), "the child's TERM trap ran");
-        std::fs::remove_file(&d).unwrap();
     }
 
     #[test]

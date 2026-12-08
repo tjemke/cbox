@@ -22,5 +22,8 @@ cbox-persist-global = { path = "../cbox-persist-global", optional = true }
 # any keys, so a plain cbox doesn't have the code that reads settings out of a box.
 persist-global = ["dep:cbox-persist-global"]
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

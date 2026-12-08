@@ -352,7 +352,8 @@ mod tests {
 
     #[test]
     fn a_broken_store_reads_as_empty() {
-        let dir = env::temp_dir().join(format!("cbox-persist-global-test-{}", std::process::id()));
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         let path = dir.join("cbox/persist-global.json");
         assert!(read_store(&path).is_empty());
 
@@ -363,6 +364,5 @@ mod tests {
 
         fs::write(&path, b"[1, 2").unwrap();
         assert!(read_store(&path).is_empty());
-        fs::remove_dir_all(&dir).unwrap();
     }
 }

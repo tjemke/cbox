@@ -69,8 +69,8 @@ mod tests {
 
     #[test]
     fn sessions_are_linked_into_the_directory() {
-        let root = std::env::temp_dir().join(format!("cbox-guest-project-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_path_buf();
         let dir = root.join("work/.cbox");
         let claude = root.join("home/.claude");
 
@@ -100,6 +100,5 @@ mod tests {
             fs::read_link(claude.join("todos")).unwrap(),
             dir.join("claude/todos")
         );
-        fs::remove_dir_all(&root).unwrap();
     }
 }

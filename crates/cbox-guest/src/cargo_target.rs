@@ -201,8 +201,8 @@ mod tests {
 
     #[test]
     fn only_unused_directories_of_ours_are_stale() {
-        let root = env::temp_dir().join(format!("cbox-guest-target-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_path_buf();
         let now = SystemTime::now();
         let mk = |name: &str, age_days: Option<u64>| {
             let d = root.join(name);
@@ -234,6 +234,5 @@ mod tests {
         for kept in ["thirty", "recent", "foreign", "current", ".hidden", "file"] {
             assert!(root.join(kept).exists(), "{kept}");
         }
-        fs::remove_dir_all(&root).unwrap();
     }
 }
