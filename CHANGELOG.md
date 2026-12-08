@@ -38,6 +38,8 @@ change what it does.
 
 ### Internal
 
+- The box's own options are declared in guest-options.nix, apart from
+  guest.nix, which implements them.
 - The guest reads its total memory with sysinfo(2) instead of parsing
   /proc/meminfo.
 - The command ssh hands the box is quoted by shlex, which only quotes what
