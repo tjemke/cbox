@@ -12,6 +12,7 @@ duct.workspace = true
 jiff = "0.2.38"
 nix = { workspace = true, features = ["fs", "poll", "signal", "user"] }
 os_pipe.workspace = true
+shlex.workspace = true
 signal-hook = "0.3"
 cbox-protocol = { path = "../cbox-protocol", features = ["clap"] }
 cbox-persist-global = { path = "../cbox-persist-global", optional = true }

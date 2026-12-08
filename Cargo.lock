@@ -91,6 +91,7 @@ dependencies = [
  "jiff",
  "nix",
  "os_pipe",
+ "shlex",
  "signal-hook 0.3.18",
  "tempfile",
 ]
@@ -554,6 +555,12 @@ name = "shared_thread"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "de1c6cdf07f3a4b1900680728ac1a12f72aa6424f37138f9253116461576e00f"
+
+[[package]]
+name = "shlex"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sigchld"

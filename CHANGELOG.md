@@ -34,6 +34,8 @@ change what it does.
 
 ### Internal
 
+- The command ssh hands the box is quoted by shlex, which only quotes what
+  needs it.
 - Tests get their temporary directories from tempfile, so they don't collide
   and clean up after a failure.
 - `unsafe` code is forbidden in the workspace, so a new block fails the build.

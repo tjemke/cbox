@@ -195,24 +195,6 @@ pub fn is_var_name(s: &str) -> bool {
         && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// POSIX single-quoting, for text a shell in the box parses: the command
-/// line ssh hands the agent's login shell.
-/// Single quotes make every byte literal, so the only case to handle is the
-/// quote itself: close, emit an escaped one, reopen.
-pub fn quote(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len() + 2);
-    out.push(b'\'');
-    for &b in bytes {
-        if b == b'\'' {
-            out.extend_from_slice(br"'\''");
-        } else {
-            out.push(b);
-        }
-    }
-    out.push(b'\'');
-    out
-}
-
 // ------------------------------------------------------------- persist-global
 
 /// The settings files cbox's `persist-global` keeps keys from, by their path
@@ -254,7 +236,6 @@ pub mod persist_global {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
 
     #[test]
     fn entry_names_are_safe_unquoted() {
@@ -349,27 +330,5 @@ mod tests {
         assert!(env_file(&[]).is_empty());
         // What env_file can't have written is left out.
         assert!(read_env_file(b"no-equals\x00=x\x001A=y\x00a b=z\x00").is_empty());
-    }
-
-    fn quoted(s: &str) -> String {
-        String::from_utf8(quote(s.as_bytes())).unwrap()
-    }
-
-    #[test]
-    fn quoting_survives_a_shell() {
-        assert_eq!(quoted("claude"), "'claude'");
-        assert_eq!(quoted("a b"), "'a b'");
-        assert_eq!(quoted("it's"), r"'it'\''s'");
-        assert_eq!(quoted("$(rm -rf /)"), "'$(rm -rf /)'");
-        assert_eq!(quoted(""), "''");
-
-        for case in ["claude", "a b", "it's", "$(id)", "x\ny", "`id`", "\\"] {
-            let out = Command::new("sh")
-                .arg("-c")
-                .arg(format!("printf %s {}", quoted(case)))
-                .output()
-                .unwrap();
-            assert_eq!(String::from_utf8_lossy(&out.stdout), case);
-        }
     }
 }

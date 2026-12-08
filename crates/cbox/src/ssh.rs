@@ -1,15 +1,15 @@
 //! Getting into a box, and handing it text to run.
 //!
 //! The command ssh carries crosses into a shell we don't control the parsing
-//! of, so cbox-protocol's [`quote`] is load-bearing: it is what keeps a
-//! project path or an argument containing a quote from being read as anything
-//! but a literal.
+//! of, so its quoting (shlex's) is load-bearing: it is what keeps a project
+//! path or an argument containing a quote from being read as anything but a
+//! literal.
 
 use std::ffi::OsString;
 use std::path::Path;
 
 use anyhow::Result;
-use cbox_protocol::{quote, GUEST_ENTER, SSH_DEST};
+use cbox_protocol::{GUEST_ENTER, SSH_DEST};
 use duct::Expression;
 
 use crate::session;
@@ -30,12 +30,8 @@ pub const ALIVE_TIMEOUT_S: u64 = ALIVE_INTERVAL_S * ALIVE_COUNT_MAX;
 /// trailing arguments with spaces and hands the result to a shell regardless,
 /// so the quoting has to survive that round trip rather than fight it.
 fn remote_cmd(cmd: &[String]) -> String {
-    let mut out = quote(GUEST_ENTER.as_bytes());
-    for arg in cmd {
-        out.push(b' ');
-        out.extend_from_slice(&quote(arg.as_bytes()));
-    }
-    String::from_utf8(out).expect("quoting preserves UTF-8")
+    let words = std::iter::once(GUEST_ENTER).chain(cmd.iter().map(String::as_str));
+    shlex::try_join(words).expect("arguments from the command line hold no NUL")
 }
 
 /// The one way into a box: ssh over vsock, pinned host key, session key only,
@@ -103,10 +99,30 @@ mod tests {
 
     #[test]
     fn remote_cmd_is_one_parsable_word_list() {
-        assert_eq!(remote_cmd(&[]), format!("'{GUEST_ENTER}'"));
+        assert_eq!(remote_cmd(&[]), GUEST_ENTER);
         assert_eq!(
             remote_cmd(&["claude".into(), "--model".into(), "opus".into()]),
-            format!("'{GUEST_ENTER}' 'claude' '--model' 'opus'")
+            format!("{GUEST_ENTER} claude --model opus")
         );
+    }
+
+    #[test]
+    fn every_word_survives_a_shell_as_it_was() {
+        let cases = [
+            "claude", "a b", "it's", "$(id)", "x\ny", "`id`", "\\", "", "-n", "{a,b}", "!!",
+            "\u{a0}",
+        ];
+        let words: Vec<String> = cases.iter().map(|c| c.to_string()).collect();
+        // What the guest's login shell gets: the command, then each word on
+        // a line of its own.
+        let line = remote_cmd(&words);
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("set -- {line}; shift; printf '%s\\n' \"$@\""))
+            .output()
+            .unwrap();
+        let got = String::from_utf8(out.stdout).unwrap();
+        let want: String = cases.iter().map(|c| format!("{c}\n")).collect();
+        assert_eq!(got, want);
     }
 }
