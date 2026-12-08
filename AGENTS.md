@@ -45,7 +45,10 @@ harness asks for.
 
 Each commit adds its own entry to CHANGELOG.md, under Unreleased: in Added,
 Changed, Fixed or Removed for what a user would notice, in Internal for the
-rest. One line or two, saying what changed for them rather than how.
+rest. One line or two, saying what changed for them rather than how. A fix
+for something broken since the last release adds no entry: the breakage
+never reached a user, and the entry of the change that broke it already
+says what they get.
 
 Inside a cbox, `/work/.git` is read-only unless the session was started with
 `--git rw`, so you can't commit. When asked to commit there, write a commit plan

@@ -84,8 +84,8 @@ pub fn spawn_logged(child: Expression, log: &Path, name: &str) -> Result<Handle>
     let out = File::create(log).with_context(|| format!("creating {}", log.display()))?;
     child
         .stdin_null()
-        .stdout_file(out)
         .stderr_to_stdout()
+        .stdout_file(out)
         .unchecked()
         .start()
         .with_context(|| format!("starting {name}"))
