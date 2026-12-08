@@ -13,3 +13,6 @@ nix = { workspace = true, features = ["user"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
+
+[lints]
+workspace = true

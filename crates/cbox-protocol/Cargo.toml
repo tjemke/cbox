@@ -13,3 +13,6 @@ serde_json.workspace = true
 [features]
 # The host's command line takes some of these types as values.
 clap = ["dep:clap"]
+
+[lints]
+workspace = true

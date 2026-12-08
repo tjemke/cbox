@@ -23,6 +23,7 @@ change what it does.
 
 ### Internal
 
+- `unsafe` code is forbidden in the workspace, so a new block fails the build.
 - cbox has no `unsafe` code of its own: its system calls go through nix and
   std, and the guest's cargo cleanup gets a process group of its own instead
   of a session.

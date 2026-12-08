@@ -9,3 +9,6 @@ description = "cbox's `persist-global` feature: Claude Code settings carried fro
 anyhow.workspace = true
 cbox-protocol = { path = "../cbox-protocol" }
 serde_json.workspace = true
+
+[lints]
+workspace = true
