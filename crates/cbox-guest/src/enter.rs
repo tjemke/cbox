@@ -213,22 +213,13 @@ fn cap_tool_memory() {
     if env::var_os("CLAUDE_CODE_TOOL_MEMORY_LIMIT").is_some_and(|v| !v.is_empty()) {
         return;
     }
-    let Some(total) = fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|m| mem_total(&m))
-    else {
+    // sysinfo(2)'s total RAM, which is what /proc/meminfo's MemTotal shows.
+    let Ok(total) = nix::sys::sysinfo::sysinfo().map(|s| s.ram_total()) else {
         return;
     };
     if let Some(cap) = tool_memory_cap(total) {
         env::set_var("CLAUDE_CODE_TOOL_MEMORY_LIMIT", cap.to_string());
     }
-}
-
-/// MemTotal, in bytes.
-fn mem_total(meminfo: &str) -> Option<u64> {
-    let line = meminfo.lines().find(|l| l.starts_with("MemTotal:"))?;
-    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kib * 1024)
 }
 
 fn tool_memory_cap(total: u64) -> Option<u64> {
@@ -292,10 +283,6 @@ mod tests {
         assert_eq!(tool_memory_cap(3 * GIB), Some(GIB));
         assert_eq!(tool_memory_cap(3 * GIB - 1), None);
         assert_eq!(tool_memory_cap(GIB), None);
-        assert_eq!(
-            mem_total("MemFree: 1 kB\nMemTotal:        8155232 kB\n"),
-            Some(8155232 * 1024)
-        );
     }
 
     #[test]

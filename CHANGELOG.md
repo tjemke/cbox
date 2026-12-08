@@ -34,6 +34,8 @@ change what it does.
 
 ### Internal
 
+- The guest reads its total memory with sysinfo(2) instead of parsing
+  /proc/meminfo.
 - The command ssh hands the box is quoted by shlex, which only quotes what
   needs it.
 - Tests get their temporary directories from tempfile, so they don't collide
