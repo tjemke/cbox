@@ -44,6 +44,8 @@ change what it does.
 
 ### Internal
 
+- The session's settings reach cred::write as one struct, as the box reads
+  them.
 - The box's own options are declared in guest-options.nix, apart from
   guest.nix, which implements them.
 - The guest reads its total memory with sysinfo(2) instead of parsing

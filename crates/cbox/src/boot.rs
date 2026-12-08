@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use anyhow::{bail, Context, Result};
-use cbox_protocol::{GitMode, READY, SSH_DEST};
+use cbox_protocol::{GitMode, Settings, READY, SSH_DEST};
 use duct::Handle;
 use jiff::civil::Date;
 use jiff::Zoned;
@@ -59,15 +59,14 @@ pub fn run(a: RunArgs) -> Result<ExitCode> {
     let mut sess = Session::create(&id, &dir, runner.clone(), a.keep)?;
     let shared = session::sharing(&session::state_root()?, &sess.run, &dir);
     warn_about_sharing(&dir, &shared);
-    cred::write(
-        &sess.run,
-        a.git,
-        a.lan,
-        a.devshell,
-        !shared.is_empty(),
-        &id,
-        &pass_env,
-    )?;
+    let settings = Settings {
+        git: a.git,
+        lan: a.lan,
+        devshell: a.devshell,
+        shared: !shared.is_empty(),
+        id: id.clone(),
+    };
+    cred::write(&sess.run, &settings, &pass_env)?;
     #[cfg(feature = "persist-global")]
     let given = crate::persist_global::hand_over(&sess.run)?;
 

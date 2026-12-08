@@ -14,19 +14,11 @@ use std::process::Command;
 use std::{env, fs};
 
 use anyhow::{bail, Context, Result};
-use cbox_protocol::{cred, env_file, Devshell, GitMode, Settings, FW_CFG_PREFIX};
+use cbox_protocol::{cred, env_file, Settings, FW_CFG_PREFIX};
 
 /// Write the session's keys and settings. The client key logs in; the host key
 /// is pinned in `known_hosts`, so neither end trusts anything but this session.
-pub fn write(
-    run: &Path,
-    git: GitMode,
-    lan: bool,
-    devshell: Devshell,
-    shared: bool,
-    id: &str,
-    pass_env: &[String],
-) -> Result<()> {
+pub fn write(run: &Path, settings: &Settings, pass_env: &[String]) -> Result<()> {
     let dir = run.join("cred");
     keygen(&run.join("client"), "cbox")?;
     keygen(&dir.join(cred::HOSTKEY), "cbox-host")?;
@@ -41,13 +33,6 @@ pub fn write(
     fs::remove_file(dir.join(format!("{}.pub", cred::HOSTKEY)))?;
 
     fs::copy(run.join("client.pub"), dir.join(cred::AUTHORIZED_KEYS))?;
-    let settings = Settings {
-        git,
-        lan,
-        devshell,
-        shared,
-        id: id.to_string(),
-    };
     fs::write(dir.join(cred::SETTINGS), settings.encode())?;
 
     let set: Vec<(&str, Vec<u8>)> = pass_env
