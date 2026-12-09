@@ -19,10 +19,7 @@
     bash = lib.getExe pkgs.bashInteractive;
     nix = "${config.nix.package}/bin/nix";
     system = pkgs.stdenv.hostPlatform.system;
-    memoryGuard =
-      if cfg.memoryGuard.enable
-      then {systemdRun = "${config.systemd.package}/bin/systemd-run";}
-      else null;
+    memoryGuard = lib.mapNullable (g: {inherit (g) systemdRun;}) cfg.enter.memoryGuard;
     cargoTarget = lib.mapNullable (t: {inherit (t) root retentionDays;}) cfg.enter.cargoTarget;
     lsp = cfg.enter.lsp;
   });
@@ -83,15 +80,6 @@
       and the network. A derivation that builds here may still be impure;
       say so rather than claiming it is reproducible.
   '';
-  memoryNotes = ''
-    - Memory is capped and there is no swap. Your Bash commands share one
-      cap a little below the box's RAM (CLAUDE_CODE_TOOL_MEMORY_LIMIT, in
-      bytes). A command killed by SIGKILL, or reported as killed at the tool
-      memory limit, ran into it. Don't just run it again: build with less
-      parallelism (`cargo build -j1`, `make -j1`, fewer test threads), build
-      fewer targets at once, or tell the human the box needs more memory
-      (`cbox --mem`). Big Rust crates can need many GiB for a single rustc.
-  '';
   # cbox.persist.project: per-project state in the shared directory, under
   # /work/<dir>; cbox-guest persist-project sets it up.
   persistingProject = cfg.persist.project.sessions || cfg.persist.project.shellHistory;
@@ -122,7 +110,6 @@
     + lib.optionalString config.hardware.graphics.enable graphicsNotes
     + lib.optionalString cfg.kvm kvmNotes
     + lib.optionalString (!cfg.nixSandbox) sandboxNotes
-    + lib.optionalString cfg.memoryGuard.enable memoryNotes
     + cfg.extraNotes
   );
 
@@ -141,7 +128,7 @@ in {
   # them. Each optional part of the box with more than a few lines to it is
   # in a file of its own, options included, so what it adds is all in one
   # place.
-  imports = [./options.nix ./lsp.nix ./python.nix ./rtk.nix ./rust.nix];
+  imports = [./options.nix ./lsp.nix ./memory-guard.nix ./python.nix ./rtk.nix ./rust.nix];
 
   config = {
     cbox.claudeCode.settings = lib.mkIf (cfg.claudeDefaultMode != null) {
@@ -244,22 +231,6 @@ in {
     # it; the two are one decision, made by cbox.nixSandbox.
     security.allowUserNamespaces = cfg.nixSandbox;
     nix.settings.sandbox = cfg.nixSandbox;
-
-    # cbox.memoryGuard's backstop, for whatever Claude Code's tool cgroup
-    # doesn't hold: another harness, MCP servers, a shell from `cbox attach`,
-    # and in-box Nix builds, which nix-daemon runs in its own cgroup. Each
-    # cap leaves the rest of the box to the kernel and sshd. Within a cap
-    # the kernel kills the biggest process, which is the build far more often
-    # than the harness. OOMPolicy=continue keeps nix-daemon up when one of its
-    # builders goes; the build fails and says so. The user manager,
-    # user@.service, already has OOMPolicy=continue from systemd itself.
-    systemd.slices.user.sliceConfig = lib.mkIf cfg.memoryGuard.enable {
-      MemoryMax = cfg.memoryGuard.sessionMax;
-    };
-    systemd.services.nix-daemon.serviceConfig = lib.mkIf cfg.memoryGuard.enable {
-      MemoryMax = cfg.memoryGuard.sessionMax;
-      OOMPolicy = "continue";
-    };
 
     # These char devices front the host<->hypervisor and in-guest
     # virtualization paths; nothing the guest runs needs them (sshd uses the

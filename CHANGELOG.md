@@ -50,6 +50,7 @@ change what it does.
 
 ### Internal
 
+- cbox.memoryGuard is declared and implemented in nix/guest/memory-guard.nix.
 - cbox.rtk is declared and implemented in nix/guest/rtk.nix, all of what it
   adds to the box in one file.
 - The Nix files are in nix/, the box's own in nix/guest/.

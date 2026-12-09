@@ -1,6 +1,6 @@
 # The options of the box itself, which default.nix implements. The optional
-# parts with more than a few lines to them (lsp.nix, python.nix, rtk.nix,
-# rust.nix) declare theirs next to what they do.
+# parts with more than a few lines to them (lsp.nix, memory-guard.nix,
+# python.nix, rtk.nix, rust.nix) declare theirs next to what they do.
 {
   lib,
   pkgs,
@@ -41,6 +41,17 @@
       description = ''
         What cbox-enter installs LSP plugins with for `cbox --lsp`; set by
         cbox.lsp (lsp.nix).
+      '';
+    };
+    enter.memoryGuard = lib.mkOption {
+      type = lib.types.nullOr (lib.types.submodule {
+        options.systemdRun = lib.mkOption {type = lib.types.str;};
+      });
+      default = null;
+      internal = true;
+      description = ''
+        What cbox-enter runs each session in a scope of its own with; set by
+        cbox.memoryGuard (memory-guard.nix).
       '';
     };
     extraNotes = lib.mkOption {
@@ -153,40 +164,6 @@
       type = lib.types.str;
       default = "1920x1080x24";
       description = "Xvfb screen geometry for DISPLAY=:99.";
-    };
-    memoryGuard = {
-      enable = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = ''
-          Keep a command that runs out of memory from taking the session or
-          the box down with it. The box has no swap, so without this a build
-          that outgrows its RAM stalls the whole guest for minutes before the
-          kernel kills anything, and once sshd stops answering for long enough,
-          `cbox` loses the box.
-
-          Each session runs in a scope of its own under the agent's systemd
-          user manager, with OOMPolicy=continue, and Claude Code is told to run
-          its Bash commands in a memory cgroup next to that scope, capped at
-          total memory minus max(2 GiB, 15%)
-          (`CLAUDE_CODE_TOOL_MEMORY_LIMIT`). A command that outgrows the cap
-          is killed by itself, and the agent is told so. Behind that, `user.slice`
-          (every session, whatever harness runs in it) and `nix-daemon.service`
-          (in-box Nix builds) are each capped at `sessionMax`.
-        '';
-      };
-      sessionMax = lib.mkOption {
-        type = lib.types.str;
-        default = "90%";
-        example = "10G";
-        description = ''
-          MemoryMax= for `user.slice` and for `nix-daemon.service`: a share
-          of the box's memory, or a size. What is left over is the kernel's,
-          and sshd's, so that the box keeps answering when one of the two runs
-          into its cap. Keep it above the tool cap, or the tool cap is never
-          the one that acts.
-        '';
-      };
     };
   };
 }
