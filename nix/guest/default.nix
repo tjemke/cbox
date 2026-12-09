@@ -147,11 +147,11 @@
     cp "$HOME/.claude/RTK.md" "$out"
   '';
 in {
-  # The box's own options are in guest-options.nix, and this file implements
+  # The box's own options are in options.nix, and this file implements
   # them. Each optional part of the box with more than a few lines to it is
   # in a file of its own, options included, so what it adds is all in one
   # place.
-  imports = [./guest-options.nix ./lsp.nix ./python.nix ./rust.nix];
+  imports = [./options.nix ./lsp.nix ./python.nix ./rust.nix];
 
   config = {
     cbox.claudeCode.settings = lib.mkMerge [

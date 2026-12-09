@@ -16,7 +16,7 @@
 //! from. So the host filters what comes out, before storing it: listed keys
 //! only, scalar values only, and what it hands over again has never been
 //! anything else. Keys that hold a command even as a string (`apiKeyHelper`)
-//! are refused at build time by package.nix.
+//! are refused at build time by nix/package.nix.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -133,9 +133,9 @@ fn apply(stored: &mut Map<String, Value>, changes: Vec<Change>) {
     }
 }
 
-/// The keys the Nix wrapper lists, comma-separated. package.nix already only
-/// lets through names made of these characters; checking again keeps a stray
-/// environment from asking for anything odd.
+/// The keys the Nix wrapper lists, comma-separated. nix/package.nix already
+/// only lets through names made of these characters; checking again keeps a
+/// stray environment from asking for anything odd.
 fn keys(var: &str) -> Vec<String> {
     env::var(var)
         .unwrap_or_default()

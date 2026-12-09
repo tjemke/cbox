@@ -12,8 +12,8 @@
 //!   as the host binary, since the runner cbox boots is pinned in its
 //!   wrapper. Its format can change freely, both sides in one commit.
 //!
-//! The guest's side is cbox-guest, apart from what guest.nix still does in
-//! shell; where that reads something defined here, the item says so.
+//! The guest's side is cbox-guest, apart from what nix/guest/default.nix still
+//! does in shell; where that reads something defined here, the item says so.
 
 use std::fmt;
 
@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 /// against ssh's `HostKeyAlias`, which pins the session's host key.
 pub const SSH_DEST: &str = "agent@cbox";
 
-/// The agent's home in the box (guest.nix's `users.users.agent`).
+/// The agent's home in the box (nix/guest/default.nix's `users.users.agent`).
 pub const GUEST_HOME: &str = "/home/agent";
 
 /// Every way into a box runs this over ssh: it applies the session's
@@ -37,7 +37,8 @@ pub const GUEST_ENTER: &str = "/run/current-system/sw/bin/cbox-enter";
 /// settings took, not merely that the box booted.
 pub const READY: &str = "/run/cbox/ready";
 
-/// The guest's VNC server, on its loopback (guest.nix's `x0vncserver`).
+/// The guest's VNC server, on its loopback (nix/guest/default.nix's
+/// `x0vncserver`).
 pub const VNC_PORT: u16 = 5900;
 
 // ----------------------------------------------------------------------- boot

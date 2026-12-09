@@ -1,8 +1,9 @@
 //! `--cpus` and `--mem`: how big one box is.
 //!
-//! The image doesn't depend on the size, so neither does the runner: package.nix
-//! makes its `-smp`, `-m` and memory-backend size read these variables, falling
-//! back to the image's `microvm.vcpu` and `microvm.mem` when they are unset.
+//! The image doesn't depend on the size, so neither does the runner:
+//! nix/package.nix makes its `-smp`, `-m` and memory-backend size read these
+//! variables, falling back to the image's `microvm.vcpu` and `microvm.mem` when
+//! they are unset.
 
 use duct::Expression;
 

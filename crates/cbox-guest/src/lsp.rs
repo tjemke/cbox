@@ -37,7 +37,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-/// What the image was built with (guest.nix's `cbox.lsp`), in cbox-enter's
+/// What the image was built with (nix/guest/lsp.nix), in cbox-enter's
 /// config.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

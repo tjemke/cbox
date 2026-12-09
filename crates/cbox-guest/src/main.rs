@@ -1,9 +1,8 @@
-//! cbox's side in the box. guest.nix runs each subcommand where it used to
-//! run a shell script: it declares when and as whom, this does the work.
-//! `enter` is what a session starts with; `setup` is what the box does once
-//! at boot, before anyone logs in.
-//! What it shares with cbox on the host (names, paths, formats) is
-//! cbox-protocol's.
+//! cbox's side in the box. nix/guest/default.nix runs each subcommand where it
+//! used to run a shell script: it declares when and as whom, this does the
+//! work. `enter` is what a session starts with; `setup` is what the box does
+//! once at boot, before anyone logs in. What it shares with cbox on the host
+//! (names, paths, formats) is cbox-protocol's.
 
 mod cargo_target;
 mod devshell;
@@ -32,7 +31,7 @@ struct Cli {
 enum Cmd {
     /// Start a session: what cbox-enter runs, with the image's config
     Enter {
-        /// What the image was built with (guest.nix writes it)
+        /// What the image was built with (nix/guest/default.nix writes it)
         #[arg(long)]
         config: PathBuf,
         /// The command to run in a login shell (default: a login shell)

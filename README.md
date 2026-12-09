@@ -190,7 +190,7 @@ it off with `cbox.rtk.enable = false;` in a guest module.
 
 Since 1.0, rtk's default build links a compression engine under BUSL-1.1, which
 nixpkgs counts as unfree. cbox installs the Apache-2.0 edition upstream ships as
-rtk-oss instead: the same rtk without the engine (`rtk-oss.nix`). It keeps the
+rtk-oss instead: the same rtk without the engine (`nix/rtk-oss.nix`). It keeps the
 hook and every command filter, and drops only what cbox doesn't set up:
 compressing the output of the agent's Read and MCP tools, and pipelines. For
 the full edition, set `cbox.rtk.package = pkgs.rtk;` and

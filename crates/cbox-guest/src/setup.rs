@@ -29,7 +29,7 @@ pub const ID: &str = "/run/cbox/id";
 /// There when the session asked for LSP plugins (`cbox --lsp`).
 pub const LSP: &str = "/run/cbox/lsp";
 
-/// Who the session belongs to (guest.nix's `users.users.agent`).
+/// Who the session belongs to (nix/guest/default.nix's `users.users.agent`).
 const AGENT: &str = "agent";
 
 /// What `setup` is told beyond what the session's entries say: what the

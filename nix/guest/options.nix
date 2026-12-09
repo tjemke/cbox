@@ -1,4 +1,4 @@
-# The options of the box itself, which guest.nix implements. The optional
+# The options of the box itself, which default.nix implements. The optional
 # parts with more than a few lines to them (rust.nix, python.nix, lsp.nix)
 # declare theirs next to what they do.
 {
@@ -9,7 +9,7 @@
   options.cbox = {
     guestPackage = lib.mkOption {
       type = lib.types.package;
-      default = pkgs.callPackage ./guest-package.nix {};
+      default = pkgs.callPackage ./package.nix {};
       defaultText = lib.literalExpression "cbox-guest, built from crates/cbox-guest";
       internal = true;
       description = "cbox's side in the box, for the modules in `imports` to call.";
@@ -119,7 +119,7 @@
       };
       package = lib.mkOption {
         type = lib.types.package;
-        default = pkgs.callPackage ./rtk-oss.nix {};
+        default = pkgs.callPackage ../rtk-oss.nix {};
         defaultText = lib.literalMD "this nixpkgs' rtk, built without its BUSL-1.1 engine (`rtk-oss.nix`)";
         description = ''
           The rtk to install. The default is the Apache-2.0 edition, rtk-oss,

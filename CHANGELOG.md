@@ -50,10 +50,11 @@ change what it does.
 
 ### Internal
 
+- The Nix files are in nix/, the box's own in nix/guest/.
 - The session's settings reach cred::write as one struct, as the box reads
   them.
-- The box's own options are declared in guest-options.nix, apart from
-  guest.nix, which implements them.
+- The box's own options are declared in nix/guest/options.nix, apart from
+  nix/guest/default.nix, which implements them.
 - The guest reads its total memory with sysinfo(2) instead of parsing
   /proc/meminfo.
 - The command ssh hands the box is quoted by shlex, which only quotes what

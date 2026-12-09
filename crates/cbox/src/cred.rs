@@ -46,8 +46,8 @@ pub fn write(run: &Path, settings: &Settings, pass_env: &[String]) -> Result<()>
     Ok(())
 }
 
-/// Write `runtime-args`, the hypervisor arguments that change per session:
-/// the vsock CID, and one fw_cfg entry per file in `cred/`. guest.nix's
+/// Write `runtime-args`, the hypervisor arguments that change per session: the
+/// vsock CID, and one fw_cfg entry per file in `cred/`. nix/guest/default.nix's
 /// `extraArgsScript` prints the file, and microvm.nix's runner splices that
 /// into QEMU's command line unquoted, which is why entry names are checked.
 /// Call it once `cred/` is complete.

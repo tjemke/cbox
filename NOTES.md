@@ -315,7 +315,7 @@ Four rules that cover most of the footguns:
 - `kitty.terminfo` is pinned in `systemPackages` rather than
   `environment.enableAllTerminfo` because the latter builds a dozen terminal
   emulators and any single build failure takes `system-path` — and the whole box
-  — with it. The existing comment in `guest.nix` is accurate; leave it.
+  — with it. The existing comment in `nix/guest/default.nix` is accurate; leave it.
 
 ---
 

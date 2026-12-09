@@ -2,9 +2,9 @@
 //! across boxes (cbox.persist.project), and, with `--sessions`, Claude Code's
 //! per-project state linked into it from ~/.claude.
 //!
-//! Runs as the agent, never as root: everything under /work is the agent's
-//! to plant symlinks in, and root following one would write wherever it
-//! pointed. Bash history needs nothing here; guest.nix points HISTFILE into
+//! Runs as the agent, never as root: everything under /work is the agent's to
+//! plant symlinks in, and root following one would write wherever it pointed.
+//! Bash history needs nothing here; nix/guest/default.nix points HISTFILE into
 //! the directory.
 
 use std::fs::{self, OpenOptions};

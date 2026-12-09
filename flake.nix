@@ -50,7 +50,7 @@
           }
         else toString guestNixpkgs;
     in
-      pkgs.callPackage ./package.nix {
+      pkgs.callPackage ./nix/package.nix {
         inherit guestNixpkgsDate;
         persistGlobal = persist.global or {};
         guest = import (guestNixpkgsSource + "/nixos/lib/eval-config.nix") {
@@ -58,7 +58,7 @@
           modules =
             [
               microvm.nixosModules.microvm
-              ./guest.nix
+              ./nix/guest
               {
                 nixpkgs.hostPlatform = pkgs.stdenv.hostPlatform.system;
                 # QEMU and the rest of the runner run on the host, where QEMU
@@ -82,12 +82,12 @@
     in {
       packages = {
         default = mkCbox {inherit pkgs;};
-        rtk-oss = pkgs.callPackage ./rtk-oss.nix {};
+        rtk-oss = pkgs.callPackage ./nix/rtk-oss.nix {};
       };
       formatter = pkgs.alejandra;
     })
     // {
       lib = {inherit mkCbox;};
-      nixosModules.default = import ./module.nix {inherit mkCbox;};
+      nixosModules.default = import ./nix/module.nix {inherit mkCbox;};
     };
 }

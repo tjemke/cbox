@@ -59,23 +59,25 @@
   globalFlags = lib.concatLists (lib.mapAttrsToList (var: keys:
     lib.optionals (keys != []) ["--set" var (lib.concatStringsSep "," keys)])
   globalKeys);
+  # The repo's root, which the sources below are taken from.
+  root = ../.;
 in
   rustPlatform.buildRustPackage {
     pname = "cbox";
-    version = (lib.importTOML ./Cargo.toml).workspace.package.version;
+    version = (lib.importTOML (root + "/Cargo.toml")).workspace.package.version;
 
-    # Only the host's Rust sources, so editing guest.nix or cbox-guest doesn't
+    # Only the host's Rust sources, so editing the guest or cbox-guest doesn't
     # rebuild the binary. cargo drops the missing member from its copy of
-    # Cargo.lock, as in guest-package.nix.
+    # Cargo.lock, as in guest/package.nix.
     src = lib.fileset.toSource {
-      root = ./.;
+      inherit root;
       fileset = lib.fileset.unions [
-        ./Cargo.toml
-        ./Cargo.lock
-        (lib.fileset.difference ./crates ./crates/cbox-guest)
+        (root + "/Cargo.toml")
+        (root + "/Cargo.lock")
+        (lib.fileset.difference (root + "/crates") (root + "/crates/cbox-guest"))
       ];
     };
-    cargoLock.lockFile = ./Cargo.lock;
+    cargoLock.lockFile = root + "/Cargo.lock";
     # Only what the binary links: cbox-persist-global is built and tested with
     # the feature that pulls it in, and not at all without it.
     buildFeatures = lib.optional persistingGlobal "cbox/persist-global";

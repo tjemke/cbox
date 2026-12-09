@@ -50,11 +50,11 @@ const ENV: &str = "/run/cbox/env";
 
 const WORK: &str = "/work";
 
-/// The box's id, for the prompt (guest.nix's starship settings).
+/// The box's id, for the prompt (nix/guest/default.nix's starship settings).
 const ID_VAR: &str = "CBOX_ID";
 
-/// What the image was built with: guest.nix writes it to the store, and
-/// cbox-enter's wrapper passes its path.
+/// What the image was built with: nix/guest/default.nix writes it to the store,
+/// and cbox-enter's wrapper passes its path.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Config {

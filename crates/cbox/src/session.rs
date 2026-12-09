@@ -1,8 +1,8 @@
 //! A session is one directory per box under `$XDG_RUNTIME_DIR/cbox`, plus a
 //! matching disk directory under the cache that `disk` symlinks to.
 //!
-//! The layout is a contract with guest.nix: QEMU is started with the session
-//! directory as its working directory and resolves `cid`, `cred/*`,
+//! The layout is a contract with nix/guest/default.nix: QEMU is started with
+//! the session directory as its working directory and resolves `cid`, `cred/*`,
 //! `disk/*.img` and the two sockets relative to it. Nothing may move without
 //! moving there too.
 //!
