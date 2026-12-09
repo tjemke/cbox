@@ -50,6 +50,8 @@ change what it does.
 
 ### Internal
 
+- cbox.persist.project is declared and implemented in nix/guest/persist.nix.
+  Its bullet in the agent's CLAUDE.md now comes after the box's own.
 - cbox.memoryGuard is declared and implemented in nix/guest/memory-guard.nix.
 - cbox.rtk is declared and implemented in nix/guest/rtk.nix, all of what it
   adds to the box in one file.

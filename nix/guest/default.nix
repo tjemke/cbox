@@ -80,33 +80,12 @@
       and the network. A derivation that builds here may still be impure;
       say so rather than claiming it is reproducible.
   '';
-  # cbox.persist.project: per-project state in the shared directory, under
-  # /work/<dir>; cbox-guest persist-project sets it up.
-  persistingProject = cfg.persist.project.sessions || cfg.persist.project.shellHistory;
-  persistProjectDir = "/work/${cfg.persist.project.dir}";
-
   # cbox's side in the box (crates/cbox-guest): cbox-setup and the rest call
   # its subcommands for anything with logic in it.
   cbox-guest = lib.getExe cfg.guestPackage;
 
-  # One bullet, wrapped like the rest of CLAUDE.md.
-  persistNotes =
-    lib.concatStringsSep "\n  " (
-      [
-        "- ${persistProjectDir} carries state over to the next box on this directory,"
-        "and ignores itself in git."
-      ]
-      ++ lib.optionals cfg.persist.project.sessions [
-        "Claude Code's sessions are kept there: `claude --continue` and"
-        "`--resume` find earlier boxes' transcripts, and project memory"
-        "carries over."
-      ]
-      ++ lib.optional cfg.persist.project.shellHistory "Bash history is kept there."
-    )
-    + "\n";
   agentNotes = pkgs.writeText "cbox-CLAUDE.md" (
     baseNotes
-    + lib.optionalString persistingProject persistNotes
     + lib.optionalString config.hardware.graphics.enable graphicsNotes
     + lib.optionalString cfg.kvm kvmNotes
     + lib.optionalString (!cfg.nixSandbox) sandboxNotes
@@ -128,7 +107,7 @@ in {
   # them. Each optional part of the box with more than a few lines to it is
   # in a file of its own, options included, so what it adds is all in one
   # place.
-  imports = [./options.nix ./lsp.nix ./memory-guard.nix ./python.nix ./rtk.nix ./rust.nix];
+  imports = [./options.nix ./lsp.nix ./memory-guard.nix ./persist.nix ./python.nix ./rtk.nix ./rust.nix];
 
   config = {
     cbox.claudeCode.settings = lib.mkIf (cfg.claudeDefaultMode != null) {
@@ -363,11 +342,6 @@ in {
         // lib.optionalAttrs (cfg.editor != null) {
           EDITOR = lib.getExe cfg.editor;
           VISUAL = lib.getExe cfg.editor;
-        }
-        // lib.optionalAttrs cfg.persist.project.shellHistory {
-          HISTFILE = "${persistProjectDir}/bash_history";
-          HISTFILESIZE = "100000";
-          HISTSIZE = "100000";
         };
     };
     # The prompt of interactive sessions (`cbox` with no command, `cbox
@@ -401,8 +375,6 @@ in {
         cmd_duration.format = "[$duration]($style) ";
       };
     };
-    # Several shells (cbox attach) append rather than overwrite each other.
-    programs.bash.interactiveShellInit = lib.mkIf cfg.persist.project.shellHistory "shopt -s histappend";
     documentation.enable = false;
 
     # Mesa at /run/opengl-driver, the one place Xvfb's GLX and libglvnd look
@@ -454,9 +426,7 @@ in {
         # The tools it runs: modprobe, nft, mount and runuser.
         path = with pkgs; [kmod nftables util-linux];
         script = lib.concatStringsSep " " (
-          ["exec" cbox-guest "setup"]
-          ++ lib.optionals persistingProject ["--persist-project" (lib.escapeShellArg persistProjectDir)]
-          ++ lib.optional cfg.persist.project.sessions "--sessions"
+          ["exec" cbox-guest "setup"] ++ cfg.setup.extraArgs
         );
       };
     };

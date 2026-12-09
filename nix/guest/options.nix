@@ -1,6 +1,7 @@
 # The options of the box itself, which default.nix implements. The optional
 # parts with more than a few lines to them (lsp.nix, memory-guard.nix,
-# python.nix, rtk.nix, rust.nix) declare theirs next to what they do.
+# persist.nix, python.nix, rtk.nix, rust.nix) declare theirs next to what
+# they do.
 {
   lib,
   pkgs,
@@ -52,6 +53,15 @@
       description = ''
         What cbox-enter runs each session in a scope of its own with; set by
         cbox.memoryGuard (memory-guard.nix).
+      '';
+    };
+    setup.extraArgs = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      internal = true;
+      description = ''
+        Arguments for `cbox-guest setup` at boot, shell-quoted where they
+        need it; set by cbox.persist.project (persist.nix).
       '';
     };
     extraNotes = lib.mkOption {
@@ -120,35 +130,6 @@
         closes. The box itself always runs under the host's KVM regardless;
         this only governs VMs started inside it.
       '';
-    };
-    persist.project = {
-      dir = lib.mkOption {
-        # One path component, and not "." or "..".
-        type = lib.types.strMatching "[.]?[A-Za-z0-9_-][A-Za-z0-9._-]*";
-        default = ".cbox";
-        description = ''
-          Where in the shared directory the other `persist.project` options
-          keep their state. It is created on first use, with a .gitignore
-          that ignores everything in it.
-        '';
-      };
-      sessions = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = ''
-          Keep Claude Code's transcripts, project memory, todos, plans,
-          /rewind checkpoints and prompt history in the shared directory, so
-          the next box on it can `claude --continue` or `--resume`. The agent
-          could already write anything there for the next box to read, so
-          this adds no new way across; but transcripts hold whatever the
-          agent saw, the session's environment included if it printed it.
-        '';
-      };
-      shellHistory = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = "Keep bash history in the shared directory.";
-      };
     };
     editor = lib.mkOption {
       type = lib.types.nullOr lib.types.package;
