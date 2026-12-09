@@ -124,7 +124,6 @@
     + lib.optionalString (!cfg.nixSandbox) sandboxNotes
     + lib.optionalString cfg.memoryGuard.enable memoryNotes
     + cfg.extraNotes
-    + lib.optionalString cfg.rtk.enable "\n@RTK.md\n"
   );
 
   # rust-analyzer checks the project with cargo after every save, as the
@@ -137,48 +136,17 @@
   rustAnalyzerConfig = (pkgs.formats.toml {}).generate "rust-analyzer.toml" {
     cargo.targetDir = true;
   };
-
-  # rtk's own agent instructions for this rtk version, taken from what
-  # `rtk init -g` would write, so they can't drift from the binary.
-  rtkNotes = pkgs.runCommand "cbox-RTK.md" {} ''
-    export HOME=$TMPDIR
-    mkdir "$HOME/.claude"
-    ${lib.getExe cfg.rtk.package} init -g --auto-patch > /dev/null
-    cp "$HOME/.claude/RTK.md" "$out"
-  '';
 in {
   # The box's own options are in options.nix, and this file implements
   # them. Each optional part of the box with more than a few lines to it is
   # in a file of its own, options included, so what it adds is all in one
   # place.
-  imports = [./options.nix ./lsp.nix ./python.nix ./rust.nix];
+  imports = [./options.nix ./lsp.nix ./python.nix ./rtk.nix ./rust.nix];
 
   config = {
-    cbox.claudeCode.settings = lib.mkMerge [
-      (lib.mkIf (cfg.claudeDefaultMode != null) {
-        permissions.defaultMode = cfg.claudeDefaultMode;
-      })
-      (lib.mkIf cfg.rtk.enable {
-        # Same hook `rtk init -g` registers, by store path. It rewrites the
-        # command (`git status` -> `rtk git status`) and returns no permission
-        # decision, except "allow" where a permissions.allow rule already
-        # allows the call. Auto mode reviews the command as the agent wrote it,
-        # not the rewrite. When one response holds several rewritten Bash
-        # calls, Claude Code refuses all but the first until the agent sends
-        # them again (see "hook changed input after review" in its errors docs).
-        hooks.PreToolUse = [
-          {
-            matcher = "Bash";
-            hooks = [
-              {
-                type = "command";
-                command = "${lib.getExe cfg.rtk.package} hook claude";
-              }
-            ];
-          }
-        ];
-      })
-    ];
+    cbox.claudeCode.settings = lib.mkIf (cfg.claudeDefaultMode != null) {
+      permissions.defaultMode = cfg.claudeDefaultMode;
+    };
 
     system.stateVersion = lib.trivial.release; # nothing persists, so no migration concerns
     networking.hostName = "cbox";
@@ -418,7 +386,6 @@ in {
           # not compile against gcc 16 today, which is exactly that.
           kitty.terminfo
         ]
-        ++ lib.optional cfg.rtk.enable cfg.rtk.package
         ++ lib.optional (cfg.editor != null) cfg.editor;
       variables =
         {DISPLAY = ":99";}
@@ -535,7 +502,6 @@ in {
         group = "users";
       };
       "/home/agent/.claude/CLAUDE.md"."L+".argument = "${agentNotes}";
-      "/home/agent/.claude/RTK.md" = lib.mkIf cfg.rtk.enable {"L+".argument = "${rtkNotes}";};
       # The agent's, like the rest of its home; tmpfiles would make missing
       # parents root's.
       "/home/agent/.config".d = {

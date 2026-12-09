@@ -50,6 +50,8 @@ change what it does.
 
 ### Internal
 
+- cbox.rtk is declared and implemented in nix/guest/rtk.nix, all of what it
+  adds to the box in one file.
 - The Nix files are in nix/, the box's own in nix/guest/.
 - The session's settings reach cred::write as one struct, as the box reads
   them.

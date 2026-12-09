@@ -1,6 +1,6 @@
 # The options of the box itself, which default.nix implements. The optional
-# parts with more than a few lines to them (rust.nix, python.nix, lsp.nix)
-# declare theirs next to what they do.
+# parts with more than a few lines to them (lsp.nix, python.nix, rtk.nix,
+# rust.nix) declare theirs next to what they do.
 {
   lib,
   pkgs,
@@ -109,28 +109,6 @@
         closes. The box itself always runs under the host's KVM regardless;
         this only governs VMs started inside it.
       '';
-    };
-    rtk = {
-      enable = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = ''
-          Install rtk and register its Claude Code hook, which condenses Bash
-          output (git, cargo, test runners, grep, ...) before it reaches the
-          agent's context.
-        '';
-      };
-      package = lib.mkOption {
-        type = lib.types.package;
-        default = pkgs.callPackage ../rtk-oss.nix {};
-        defaultText = lib.literalMD "this nixpkgs' rtk, built without its BUSL-1.1 engine (`rtk-oss.nix`)";
-        description = ''
-          The rtk to install. The default is the Apache-2.0 edition, rtk-oss,
-          which leaves out only the BUSL-1.1 compression engine cbox doesn't
-          use. For the full edition, set it to `pkgs.rtk` and add "rtk" to
-          `nixpkgs.config.allowUnfreePackages`.
-        '';
-      };
     };
     persist.project = {
       dir = lib.mkOption {
