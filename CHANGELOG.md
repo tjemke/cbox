@@ -50,6 +50,9 @@ change what it does.
 
 ### Internal
 
+- `test/darwin-probe/` checks on an Apple Silicon Mac what a macOS port would
+  rest on (Apple's virtiofs, gvproxy, vfkit's vsock); `darwin-port.md` has the
+  findings so far.
 - The session's settings reach cred::write as one struct, as the box reads
   them.
 - The box's own options are declared in guest-options.nix, apart from
