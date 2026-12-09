@@ -44,12 +44,15 @@
       '';
     };
     extraNotes = lib.mkOption {
-      type = lib.types.lines;
+      # Joined as they are: each bullet ends in a newline of its own, which
+      # types.lines would follow with another, leaving a blank line.
+      type = lib.types.separatedString "";
       default = "";
       internal = true;
       description = ''
         Bullets for the agent's ~/.claude/CLAUDE.md, from the modules in
-        `imports`, after the ones about the box itself.
+        `imports`, after the ones about the box itself. Each ends in a
+        newline.
       '';
     };
     claudeDefaultMode = lib.mkOption {
