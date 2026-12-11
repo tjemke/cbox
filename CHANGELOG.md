@@ -50,6 +50,9 @@ change what it does.
 
 ### Internal
 
+- `test/darwin-probe/` checks on an Apple Silicon Mac what a macOS port would
+  rest on (Apple's virtiofs, gvproxy, vfkit's vsock); `darwin-port.md` has the
+  findings so far.
 - cbox.persist.project is declared and implemented in nix/guest/persist.nix.
   Its bullet in the agent's CLAUDE.md now comes after the box's own.
 - cbox.memoryGuard is declared and implemented in nix/guest/memory-guard.nix.
