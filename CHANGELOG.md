@@ -50,6 +50,8 @@ change what it does.
 
 ### Internal
 
+- backends.md compares VM backends besides QEMU, on Linux and Apple
+  silicon, with estimates of what each would change.
 - test/vz-launch sketches a Virtualization.framework launcher for macOS,
   type-checked from Linux by its check.sh.
 - test/libkrun-probe boots a box's own system under libkrun and
