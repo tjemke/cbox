@@ -1,0 +1,17 @@
+# Not a member of cbox's workspace: it is a macOS-only sketch that needs
+# `unsafe` for every call into Virtualization.framework, which the
+# workspace forbids. ./check.sh type-checks it from Linux.
+[package]
+name = "vz-launch"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSURL", "NSString", "NSArray", "NSError", "NSFileHandle"] }
+objc2-virtualization = "0.3.2"
+
+[workspace]

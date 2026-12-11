@@ -50,6 +50,8 @@ change what it does.
 
 ### Internal
 
+- test/vz-launch sketches a Virtualization.framework launcher for macOS,
+  type-checked from Linux by its check.sh.
 - test/libkrun-probe boots a box's own system under libkrun and
   cloud-hypervisor, in a box built with `cbox.kvm`.
 - `test/darwin-probe/` checks on an Apple Silicon Mac what a macOS port would
