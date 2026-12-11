@@ -50,6 +50,8 @@ change what it does.
 
 ### Internal
 
+- test/libkrun-probe boots a box's own system under libkrun and
+  cloud-hypervisor, in a box built with `cbox.kvm`.
 - `test/darwin-probe/` checks on an Apple Silicon Mac what a macOS port would
   rest on (Apple's virtiofs, gvproxy, vfkit's vsock); `darwin-port.md` has the
   findings so far.
